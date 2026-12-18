@@ -1,0 +1,13 @@
+services:
+  bot:
+    build: .
+    image: harmony-bot:latest
+    container_name: harmony-bot
+    env_file: .env
+    restart: unless-stopped
+    # No ports: the bot only dials out to the Harmony bot gateway.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

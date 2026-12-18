@@ -1,0 +1,16 @@
+{
+  "name": "harmony-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A Harmony chat bot - work in progress",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "dev": "node --watch src/index.mjs",
+    "test": "node --test",
+    "pokemon:sync": "node scripts/sync-pokemon.mjs"
+  }
+}

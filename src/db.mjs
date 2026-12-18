@@ -1,0 +1,213 @@
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite'
+
+export const MIGRATIONS = [
+  {
+    version: 1,
+    name: 'init_mvp_schema',
+    sql: `
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        coins INTEGER NOT NULL DEFAULT 0 CHECK (coins >= 0),
+        coins_earned INTEGER NOT NULL DEFAULT 0 CHECK (coins_earned >= 0),
+        coins_spent INTEGER NOT NULL DEFAULT 0 CHECK (coins_spent >= 0),
+        daily_at TEXT,
+        last_coin_at TEXT,
+        coins_today INTEGER NOT NULL DEFAULT 0 CHECK (coins_today >= 0),
+        coins_day TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE inventory (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        item TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
+        PRIMARY KEY (user_id, item)
+      );
+
+      CREATE TABLE pokemon_instances (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        original_owner_id TEXT NOT NULL REFERENCES users(id),
+        species_id INTEGER NOT NULL,
+        shiny INTEGER NOT NULL DEFAULT 0 CHECK (shiny IN (0, 1)),
+        spawn_id TEXT,
+        ball TEXT NOT NULL,
+        caught_at TEXT NOT NULL
+      );
+
+      CREATE INDEX idx_pokemon_instances_owner ON pokemon_instances(owner_id, species_id);
+
+      CREATE TABLE dex (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        species_id INTEGER NOT NULL,
+        caught INTEGER NOT NULL DEFAULT 0 CHECK (caught >= 0),
+        shiny INTEGER NOT NULL DEFAULT 0 CHECK (shiny >= 0),
+        first_instance_id TEXT,
+        first_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, species_id)
+      );
+
+      CREATE TABLE spawns (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL,
+        message_id TEXT,
+        species_id INTEGER NOT NULL,
+        rarity TEXT NOT NULL,
+        shiny INTEGER NOT NULL DEFAULT 0 CHECK (shiny IN (0, 1)),
+        spawned_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        caught_by TEXT REFERENCES users(id),
+        caught_instance_id TEXT REFERENCES pokemon_instances(id),
+        status TEXT NOT NULL CHECK (status IN ('active', 'caught', 'expired'))
+      );
+
+      CREATE UNIQUE INDEX idx_spawns_one_active_per_channel
+        ON spawns(channel_id)
+        WHERE status = 'active';
+
+      CREATE INDEX idx_spawns_status_expires ON spawns(status, expires_at);
+
+      CREATE TABLE throws (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL UNIQUE,
+        spawn_id TEXT NOT NULL REFERENCES spawns(id),
+        user_id TEXT NOT NULL REFERENCES users(id),
+        ball TEXT NOT NULL,
+        chance REAL NOT NULL,
+        rolled REAL NOT NULL,
+        caught INTEGER NOT NULL CHECK (caught IN (0, 1)),
+        at TEXT NOT NULL
+      );
+
+      CREATE INDEX idx_throws_spawn_user ON throws(spawn_id, user_id, at);
+
+      CREATE TABLE transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT UNIQUE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        delta INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        at TEXT NOT NULL
+      );
+
+      CREATE INDEX idx_transactions_user_at ON transactions(user_id, at);
+
+      CREATE TABLE milestones (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        milestone INTEGER NOT NULL,
+        claimed_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, milestone)
+      );
+
+      CREATE TABLE meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `,
+  },
+]
+
+export function openDatabase(dbPath = ':memory:') {
+  if (dbPath !== ':memory:') {
+    mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true })
+  }
+
+  const raw = new DatabaseSync(dbPath)
+  raw.exec('PRAGMA journal_mode = WAL;')
+  raw.exec('PRAGMA synchronous = NORMAL;')
+  raw.exec('PRAGMA foreign_keys = ON;')
+  raw.exec('PRAGMA busy_timeout = 5000;')
+
+  let txDepth = 0
+
+  function transaction(fn) {
+    if (txDepth === 0) {
+      raw.exec('BEGIN IMMEDIATE')
+      txDepth = 1
+      try {
+        const result = fn()
+        raw.exec('COMMIT')
+        txDepth = 0
+        return result
+      } catch (err) {
+        txDepth = 0
+        try {
+          raw.exec('ROLLBACK')
+        } catch {
+          // Ignore secondary rollback failure if SQLite already aborted.
+        }
+        throw err
+      }
+    } else {
+      const sp = `sp_${txDepth}`
+      raw.exec(`SAVEPOINT ${sp}`)
+      txDepth += 1
+      try {
+        const result = fn()
+        raw.exec(`RELEASE SAVEPOINT ${sp}`)
+        txDepth -= 1
+        return result
+      } catch (err) {
+        txDepth -= 1
+        raw.exec(`ROLLBACK TO SAVEPOINT ${sp}`)
+        raw.exec(`RELEASE SAVEPOINT ${sp}`)
+        throw err
+      }
+    }
+  }
+
+  function migrate() {
+    raw.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      );
+    `)
+
+    const applied = new Set(
+      raw
+        .prepare('SELECT version FROM schema_migrations')
+        .all()
+        .map((row) => row.version),
+    )
+
+    for (const migration of MIGRATIONS) {
+      if (applied.has(migration.version)) continue
+      transaction(() => {
+        raw.exec(migration.sql)
+        raw
+          .prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)')
+          .run(migration.version, migration.name, new Date().toISOString())
+      })
+    }
+  }
+
+  migrate()
+
+  async function backupTo(destPathOrDir, { now = new Date() } = {}) {
+    const resolved = path.resolve(destPathOrDir)
+    const isFile = resolved.endsWith('.db') || resolved.endsWith('.sqlite')
+    let targetFile = resolved
+    if (!isFile) {
+      mkdirSync(resolved, { recursive: true })
+      const stamp = now.toISOString().replace(/[:.]/g, '-')
+      targetFile = path.join(resolved, `harmony-bot-${stamp}.db`)
+    } else {
+      mkdirSync(path.dirname(resolved), { recursive: true })
+    }
+    const pages = await sqliteBackup(raw, targetFile)
+    return { path: targetFile, pages }
+  }
+
+  return {
+    raw,
+    dbPath,
+    transaction,
+    backupTo,
+    close: () => raw.close(),
+  }
+}
