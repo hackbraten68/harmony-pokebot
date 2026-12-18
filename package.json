@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A Harmony chat bot - work in progress",
+  "description": "A casual Generation I Pokémon collection bot for Harmony",
   "engines": {
     "node": ">=22"
   },
@@ -11,6 +11,7 @@
     "start": "node src/index.mjs",
     "dev": "node --watch src/index.mjs",
     "test": "node --test",
-    "pokemon:sync": "node scripts/sync-pokemon.mjs"
+    "pokemon:sync": "node scripts/sync-pokemon.mjs",
+    "db:backup": "node scripts/backup-database.mjs"
   }
 }

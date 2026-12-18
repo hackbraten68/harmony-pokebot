@@ -5,9 +5,14 @@ services:
     container_name: harmony-bot
     env_file: .env
     restart: unless-stopped
+    volumes:
+      - harmony-bot-data:/app/data
     # No ports: the bot only dials out to the Harmony bot gateway.
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  harmony-bot-data:

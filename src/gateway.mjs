@@ -1,8 +1,16 @@
 // Harmony bot gateway client: identify, heartbeat, dispatch, reconnect.
 // Protocol reference: harmony/docs/build/gateway.md
-export function createGateway({ gatewayUrl, token, onReady, onEvent, log = console }) {
+export function createGateway({
+  gatewayUrl,
+  token,
+  onReady,
+  onEvent,
+  log = console,
+  WebSocketImpl = globalThis.WebSocket,
+}) {
   let ws = null
   let heartbeat = null
+  let reconnectTimer = null
   let attempt = 0
   let stopped = false
 
@@ -12,6 +20,7 @@ export function createGateway({ gatewayUrl, token, onReady, onEvent, log = conso
   }
 
   function scheduleReconnect(code, reason) {
+    if (stopped) return
     // 4001 and 4004 refuse the token; retrying with it fails again, unless the
     // gateway could not check it.
     if (code === 4001) return
@@ -19,7 +28,10 @@ export function createGateway({ gatewayUrl, token, onReady, onEvent, log = conso
 
     const delay = Math.min(60_000, 1000 * 2 ** attempt++)
     log.log(`Reconnecting in ${delay} ms`)
-    setTimeout(connect, delay)
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      connect()
+    }, delay)
   }
 
   function connect() {
@@ -34,7 +46,7 @@ export function createGateway({ gatewayUrl, token, onReady, onEvent, log = conso
       scheduleReconnect(code, reason)
     }
 
-    ws = new WebSocket(gatewayUrl)
+    ws = new WebSocketImpl(gatewayUrl)
 
     ws.addEventListener('open', () => {
       ws.send(JSON.stringify({ op: 2, d: { token } }))
@@ -73,6 +85,8 @@ export function createGateway({ gatewayUrl, token, onReady, onEvent, log = conso
     stop() {
       stopped = true
       clearHeartbeat()
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      reconnectTimer = null
       ws?.close(1000)
     },
   }

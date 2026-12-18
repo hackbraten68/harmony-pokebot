@@ -1,8 +1,9 @@
 # harmony-bot
 
-A chat bot for [Harmony](https://github.com/y4my4my4m/harmony) - work in progress.
-The name and the actual concept are still open; this scaffold keeps the moving
-parts small so the idea can grow.
+A casual Generation I Pokémon collection bot for
+[Harmony](https://github.com/y4my4my4m/harmony). The current step provides the
+local species catalog and persistent player registration; spawning and
+catching are planned follow-up work.
 
 ## Requirements
 
@@ -34,7 +35,9 @@ parts small so the idea can grow.
    npm start     # or: npm run dev  (restarts on file changes)
    ```
 
-Type `!ping` in a channel the bot can see; it answers `Pong!`.
+In a server channel where the bot can post, use `/start` to register. The bot
+also provides `/bal` and `/stats`; all three replies are visible only to the
+member who ran the command. Prefix commands such as `!ping` remain available.
 
 ## Running in Docker (e.g. on a Raspberry Pi)
 
@@ -47,7 +50,10 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-`restart: unless-stopped` brings the bot back after a reboot or crash.
+`restart: unless-stopped` brings the bot back after a reboot or crash. Docker
+Compose stores the SQLite database and backups in the persistent named volume
+`harmony-bot-data`, mounted at `/app/data`. Keep the Compose project name stable
+to keep using the same volume.
 
 On a Raspberry Pi with a 64-bit OS (`uname -m` shows `aarch64`) the image builds
 natively. To build it on an x86 machine for the Pi:
@@ -60,6 +66,7 @@ Then either run the container directly:
 
 ```bash
 docker run -d --name harmony-bot --restart unless-stopped \
+  --mount source=harmony-bot-data,target=/app/data \
   --env-file .env harmony-bot:latest
 ```
 
@@ -79,14 +86,20 @@ harmony-bot/
 ├── .env.example        # HARMONY_URL, HARMONY_BOT_TOKEN, BOT_PREFIX
 ├── .dockerignore
 ├── Dockerfile          # node:22-alpine, amd64/arm64
-├── docker-compose.yml  # one service, env_file, restart policy
-├── package.json        # type: module, Node >=22, start/dev
+├── docker-compose.yml  # service plus persistent /app/data volume
+├── package.json        # type: module, Node >=22, start/dev/test/db:backup
+├── scripts/
+│   ├── backup-database.mjs # manual online SQLite backup
+│   └── sync-pokemon.mjs    # refresh local Pokémon catalog
 └── src/
-    ├── index.mjs        # entry point: config, commands, gateway wiring
-    ├── config.mjs       # environment parsing
-    ├── api.mjs          # REST helper (send, reply, ...)
-    ├── gateway.mjs      # WebSocket client: identify, heartbeat, reconnect
-    ├── commands.mjs     # loads every command module
+    ├── index.mjs        # config, persistence, command and gateway wiring
+    ├── config.mjs       # environment and game settings
+    ├── api.mjs          # Harmony REST helper
+    ├── db.mjs           # SQLite migrations, transactions and online backup
+    ├── player-store.mjs # registration, inventory, balance and stats
+    ├── slash-commands.mjs # /start, /bal, /stats
+    ├── gateway.mjs      # WebSocket identify, heartbeat and reconnect
+    ├── commands.mjs     # loads prefix command modules
     └── commands/
         ├── ping.mjs
         └── help.mjs
@@ -100,7 +113,18 @@ it. The per-species rarity assignments are explicitly mapped and approved. See
 [`docs/POKEMON_CATALOG.md`](docs/POKEMON_CATALOG.md) and
 [`docs/GEN1_RARITY_PROPOSAL.md`](docs/GEN1_RARITY_PROPOSAL.md).
 
-## Adding a command
+## Player persistence
+
+SQLite uses Node.js 22's built-in `node:sqlite`. The default database path is
+`./data/harmony-bot.db`; `docker-compose.yml` persists that directory in a named
+volume. The schema is versioned, uses WAL and foreign keys, and has an online
+backup helper. Run `docker compose exec bot npm run db:backup` for a manual
+snapshot. Copy backups off the volume for disk-loss recovery. See
+[`docs/PLAYER_PERSISTENCE.md`](docs/PLAYER_PERSISTENCE.md).
+
+Run `npm test` for the database, registration, slash-command and catalog tests.
+
+## Adding a prefix command
 
 Create `src/commands/<name>.mjs`:
 
@@ -117,10 +141,10 @@ export default {
 It is picked up on the next start. `execute` receives
 `{ message, args, api, config, commands }`.
 
-## Next steps
+## Not implemented yet
 
-- Slash commands: Harmony supports registered `/` commands - see
-  `docs/build/commands.md` in the Harmony repo.
-- More API calls (reactions, threads, edits): `docs/build/rest.md`.
-- Events beyond messages: `docs/build/gateway.md`.
-- Bridges to Discord or other platforms: `docs/build/bridges.md`.
+- Spawn scheduling, Pokémon catching, shop/economy, Pokédex milestones and
+  leaderboards.
+- More API calls (reactions, threads, edits): `docs/build/rest.md` in the
+  Harmony repository.
+- Gateway event reference: `docs/build/gateway.md` in the Harmony repository.

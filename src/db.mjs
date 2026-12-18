@@ -116,10 +116,25 @@ export function openDatabase(dbPath = ':memory:') {
   }
 
   const raw = new DatabaseSync(dbPath)
-  raw.exec('PRAGMA journal_mode = WAL;')
-  raw.exec('PRAGMA synchronous = NORMAL;')
-  raw.exec('PRAGMA foreign_keys = ON;')
-  raw.exec('PRAGMA busy_timeout = 5000;')
+  function failInitialization(stage, error) {
+    try {
+      raw.close()
+    } catch {
+      // Preserve the initialization error if SQLite cannot close cleanly.
+    }
+    throw new Error(`Failed to ${stage} SQLite database "${dbPath}": ${error.message}`, {
+      cause: error,
+    })
+  }
+
+  try {
+    raw.exec('PRAGMA journal_mode = WAL;')
+    raw.exec('PRAGMA synchronous = NORMAL;')
+    raw.exec('PRAGMA foreign_keys = ON;')
+    raw.exec('PRAGMA busy_timeout = 5000;')
+  } catch (error) {
+    failInitialization('configure', error)
+  }
 
   let txDepth = 0
 
@@ -168,16 +183,23 @@ export function openDatabase(dbPath = ':memory:') {
       );
     `)
 
-    const applied = new Set(
-      raw
-        .prepare('SELECT version FROM schema_migrations')
-        .all()
-        .map((row) => row.version),
-    )
+    const latestSupported = MIGRATIONS.at(-1)?.version ?? 0
+    const latestApplied = raw
+      .prepare('SELECT MAX(version) AS version FROM schema_migrations')
+      .get().version ?? 0
+    if (latestApplied > latestSupported) {
+      throw new Error(
+        `Database schema version ${latestApplied} is newer than supported version ${latestSupported}`,
+      )
+    }
 
     for (const migration of MIGRATIONS) {
-      if (applied.has(migration.version)) continue
       transaction(() => {
+        const applied = raw
+          .prepare('SELECT 1 AS applied FROM schema_migrations WHERE version = ?')
+          .get(migration.version)
+        if (applied) return
+
         raw.exec(migration.sql)
         raw
           .prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)')
@@ -186,7 +208,11 @@ export function openDatabase(dbPath = ':memory:') {
     }
   }
 
-  migrate()
+  try {
+    migrate()
+  } catch (error) {
+    failInitialization('migrate', error)
+  }
 
   async function backupTo(destPathOrDir, { now = new Date() } = {}) {
     const resolved = path.resolve(destPathOrDir)
