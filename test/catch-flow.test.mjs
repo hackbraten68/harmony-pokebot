@@ -92,10 +92,7 @@ test('full catch flow updates state and the spawn message exactly once', async (
     random: () => 0.1,
     onCaught: ({ messageId: id, username, ball, species, shiny }) => {
       const presentation = createCaughtPresentation(species, { shiny, username, ballName: ball.name })
-      api.editMessage(id, [
-        { type: 'text', text: presentation.content },
-        { type: 'file', url: presentation.artworkUrl, fileType: 'image', altText: `Artwork of ${species.name}` },
-      ])
+      api.editMessage(id, presentation.content)
     },
   })
 
@@ -127,11 +124,10 @@ test('full catch flow updates state and the spawn message exactly once', async (
     })
     assert.equal(editCalls.length, 1)
     assert.equal(editCalls[0][0], 'message-1')
-    assert.equal(editCalls[0][1][0].text, expected.content)
-    assert.match(editCalls[0][1][0].text, /Caught by sam!/)
-    assert.match(editCalls[0][1][0].text, /A wild .* appeared!/)
-    assert.match(editCalls[0][1][0].text, /Rarity: /)
-    assert.equal(editCalls[0][1][1].url, expected.artworkUrl)
+    assert.equal(editCalls[0][1], expected.content)
+    assert.match(editCalls[0][1], /Caught by sam!/)
+    assert.match(editCalls[0][1], /A wild .* appeared!/)
+    assert.match(editCalls[0][1], /Rarity: /)
 
     assert.equal(playerStore.getBalance('user-1').coins, 275)
     assert.equal(playerStore.getStats('user-1').uniqueSpecies, 1)

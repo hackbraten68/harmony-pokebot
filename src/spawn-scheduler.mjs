@@ -72,14 +72,9 @@ export function createSpawnScheduler({
     const species = catalog.find((entry) => entry.id === spawn.species_id) ?? null
     const presentation = createFledPresentation(species, { shiny: Boolean(spawn.shiny) })
     if (!presentation) return
-    const content = presentation.artworkUrl
-      ? [
-          { type: 'text', text: presentation.content },
-          { type: 'file', url: presentation.artworkUrl, fileType: 'image', altText: `Artwork of ${species.name}` },
-        ]
-      : presentation.content
+    // The result text replaces the artwork; the spawn is over.
     api
-      .editMessage(spawn.message_id, content)
+      .editMessage(spawn.message_id, presentation.content)
       .catch((error) => log.error(`Failed to update fled spawn ${spawn.id}:`, error.message))
   }
 

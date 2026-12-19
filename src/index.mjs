@@ -24,19 +24,14 @@ const catchService = createCatchService({
   database,
   config,
   playerStore,
-  // Update the original spawn message once the catch is committed.
+  // Update the original spawn message once the catch is committed. The
+  // artwork is dropped: the result text is enough.
   onCaught: ({ messageId, username, ball, species, shiny }) => {
     if (!messageId) return
     const presentation = createCaughtPresentation(species, { shiny, username, ballName: ball.name })
     if (!presentation) return
-    const content = presentation.artworkUrl
-      ? [
-          { type: 'text', text: presentation.content },
-          { type: 'file', url: presentation.artworkUrl, fileType: 'image', altText: `Artwork of ${species.name}` },
-        ]
-      : presentation.content
     api
-      .editMessage(messageId, content)
+      .editMessage(messageId, presentation.content)
       .catch((err) => console.error('Failed to update the caught spawn message:', err.message))
   },
 })

@@ -179,6 +179,10 @@ for a live test walkthrough.
 
 ## Not implemented yet
 
+- Spawn artwork size: Harmony has no width/height option, so the official
+  artwork fills the message. Revisit this: resize images ahead of time (needs
+  an image library and a public URL host) and use the small sprite for the
+  Pokédex.
 - Shop/economy sinks (`/shop`, `/buy`), daily rewards, milestones and
   leaderboards.
 - More API calls (reactions, threads): `docs/build/rest.md` in the
