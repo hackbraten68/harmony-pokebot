@@ -139,14 +139,58 @@ export function getSpawnArtwork(species, shiny = false) {
   return artwork.normal ?? fallbacks.normal ?? null
 }
 
-export function createSpawnPresentation(species, { shiny = false, prefix = '!' } = {}) {
+export function pokemonDisplayName(species) {
+  const name = typeof species === 'string' ? species : species?.name
+  if (!name) return 'Pokémon'
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+function spawnHeaderLines(species, shiny) {
+  const name = pokemonDisplayName(species)
+  return [
+    ...(shiny ? ['✨ SHINY POKÉMON! ✨'] : []),
+    `🌿 A wild ${name} appeared!`,
+    `⭐ Rarity: ${RARITIES[species.rarity].label}`,
+  ]
+}
+
+export function createSpawnPresentation(
+  species,
+  { shiny = false, prefix = '/', timeRemainingMinutes = 2 } = {},
+) {
   if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
 
-  const shinyLabel = shiny ? '✨ SHINY POKÉMON! ✨' : 'A wild Pokémon appeared!'
+  const minutes = Math.max(1, Math.round(timeRemainingMinutes))
+  const lines = [
+    ...spawnHeaderLines(species, shiny),
+    '',
+    `⏳ Time remaining: ${minutes} minute${minutes === 1 ? '' : 's'}`,
+    `🎯 Use ${prefix}catch to throw a Poké Ball!`,
+  ]
   return {
     isShiny: Boolean(shiny),
     artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
-    content: `${shinyLabel}\n${species.name} — ${RARITIES[species.rarity].label}\nUse ${prefix}catch [ball] to throw.`,
+    content: lines.join('\n'),
+  }
+}
+
+// Keeps the spawn story in place and replaces the timer/hint with the outcome.
+export function createCaughtPresentation(species, { shiny = false, username, ballName } = {}) {
+  if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
+  return {
+    isShiny: Boolean(shiny),
+    artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
+    content: [...spawnHeaderLines(species, shiny), '', `✅ Caught by ${username}!`, `🔴 ${ballName}`].join('\n'),
+  }
+}
+
+export function createFledPresentation(species, { shiny = false } = {}) {
+  if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
+  const name = pokemonDisplayName(species)
+  return {
+    isShiny: Boolean(shiny),
+    artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
+    content: [...spawnHeaderLines(species, shiny), '', `💨 ${name} fled!`].join('\n'),
   }
 }
 

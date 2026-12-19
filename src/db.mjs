@@ -108,6 +108,18 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 2,
+    name: 'add_spawn_channel_activity',
+    sql: `
+      CREATE TABLE channel_activity (
+        channel_id TEXT PRIMARY KEY,
+        last_human_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_channel_activity_last_human
+        ON channel_activity(last_human_at);
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

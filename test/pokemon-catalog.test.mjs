@@ -7,6 +7,8 @@ import path from 'node:path'
 import { RARITIES } from '../src/config.mjs'
 import {
   chooseRarityTier,
+  createCaughtPresentation,
+  createFledPresentation,
   createRarityAssignments,
   createSpawnPresentation,
   getSpawnArtwork,
@@ -77,8 +79,22 @@ test('builds spawn presentation from the local catalog and preserves the shiny m
   const presentation = createPokemonSpawnPresentation(25, { shiny: true, prefix: '?' })
   assert.equal(presentation.isShiny, true)
   assert.match(presentation.content, /✨ SHINY POKÉMON! ✨/)
-  assert.match(presentation.content, /Use \?catch \[ball\]/)
+  assert.match(presentation.content, /Use \?catch to throw a Poké Ball/)
   assert.equal(presentation.artworkUrl, getPokemonById(25).artwork.shiny)
+})
+
+test('builds caught and fled presentations that keep the spawn story', () => {
+  const species = getPokemonById(25)
+  const caught = createCaughtPresentation(species, { username: 'sam', ballName: 'Great Ball' })
+  assert.match(caught.content, /🌿 A wild Pikachu appeared!/)
+  assert.match(caught.content, /⭐ Rarity: /)
+  assert.match(caught.content, /✅ Caught by sam!/)
+  assert.match(caught.content, /🔴 Great Ball/)
+  assert.equal(caught.artworkUrl, species.artwork.normal)
+
+  const fled = createFledPresentation(species)
+  assert.match(fled.content, /🌿 A wild Pikachu appeared!/)
+  assert.match(fled.content, /💨 Pikachu fled!/)
 })
 
 test('applies the five user-approved rarity moves', () => {

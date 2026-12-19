@@ -1,9 +1,9 @@
 # harmony-bot
 
 A casual Generation I Pokémon collection bot for
-[Harmony](https://github.com/y4my4my4m/harmony). The current step provides the
-local species catalog and persistent player registration; spawning and
-catching are planned follow-up work.
+[Harmony](https://github.com/y4my4my4m/harmony). The current MVP includes the
+local Generation I catalog, persistent player registration, the automatic
+spawn lifecycle and ball-based catching.
 
 ## Requirements
 
@@ -36,8 +36,10 @@ catching are planned follow-up work.
    ```
 
 In a server channel where the bot can post, use `/start` to register. The bot
-also provides `/bal` and `/stats`; all three replies are visible only to the
-member who ran the command. Prefix commands such as `!ping` remain available.
+also provides `/bal`, `/stats`, `/catch`, `/whoami` and `/help`; player-data
+replies are visible only to the member who ran the command, `/catch` answers
+publicly. Harmony only supports ephemeral replies on slash-command
+interactions, so the bot has no `!` prefix commands.
 
 ## Running in Docker (e.g. on a Raspberry Pi)
 
@@ -83,7 +85,7 @@ one you put in `.env`.
 
 ```
 harmony-bot/
-├── .env.example        # HARMONY_URL, HARMONY_BOT_TOKEN, BOT_PREFIX
+├── .env.example        # HARMONY_URL, HARMONY_BOT_TOKEN
 ├── .dockerignore
 ├── Dockerfile          # node:22-alpine, amd64/arm64
 ├── docker-compose.yml  # service plus persistent /app/data volume
@@ -97,12 +99,14 @@ harmony-bot/
     ├── api.mjs          # Harmony REST helper
     ├── db.mjs           # SQLite migrations, transactions and online backup
     ├── player-store.mjs # registration, inventory, balance and stats
-    ├── slash-commands.mjs # /start, /bal, /stats
+    ├── catch-service.mjs # throw limits, catch chance, rewards, Pokédex
+    ├── spawn-store.mjs # activity tracking and durable spawn state
+    ├── spawn-selection.mjs # weighted rarity, anti-repeat and shiny rolls
+    ├── spawn-scheduler.mjs # timers, announcement, recovery and expiry
+    ├── channel-activity.mjs # filters human text-channel messages
+    ├── slash-commands.mjs # /start, /bal, /stats, /catch, /spawn, /whoami, /help
     ├── gateway.mjs      # WebSocket identify, heartbeat and reconnect
-    ├── commands.mjs     # loads prefix command modules
-    └── commands/
-        ├── ping.mjs
-        └── help.mjs
+    └── data/            # checked-in Gen 1 catalog JSON
 ```
 
 ## Pokémon catalog
@@ -124,27 +128,59 @@ snapshot. Copy backups off the volume for disk-loss recovery. See
 
 Run `npm test` for the database, registration, slash-command and catalog tests.
 
-## Adding a prefix command
+## Adding a slash command
 
-Create `src/commands/<name>.mjs`:
+Add an entry to `SLASH_COMMANDS` in `src/slash-commands.mjs` and handle it in
+`executeSlashCommand`:
 
 ```js
-export default {
+{
   name: 'hello',
   description: 'Greets the author',
-  async execute({ message, api }) {
-    await api.reply(message, `Hello, ${message.author.username}!`)
-  },
+  options: [],
+  required_permissions: [],
 }
 ```
 
-It is picked up on the next start. `execute` receives
-`{ message, args, api, config, commands }`.
+```js
+if (commandName === 'hello') return `Hello, ${user.username}!`
+```
+
+Commands are registered with Harmony on startup. Ephemeral replies use
+`flags: 64`; `/catch` is answered publicly so the channel sees the result.
+
+## Spawn lifecycle
+
+The scheduler uses human activity from the last 30 minutes, waits a randomized
+20–40 minutes between attempts, and persists each spawn for two minutes. After
+a quiet period the first activity brings the next attempt forward once to 5–10
+minutes. The scheduler recovers active spawns after restart without
+reannouncing them.
+
+See [`docs/SPAWN_SCHEDULER.md`](docs/SPAWN_SCHEDULER.md).
+
+## Catching
+
+`/catch [pokeball|greatball|ultraball]` throws a ball at the active spawn in
+the channel. The answer is ephemeral; the channel sees the result in the
+updated spawn message (`🎉 Caught by …` or `💨 … fled!`). Each player has at
+most three throws per spawn with a 3-second cooldown. A throw consumes the
+ball; the catch chance is the rarity's base chance times the ball multiplier,
+capped at 90%. A successful catch creates a persisted Pokémon instance,
+updates the Pokédex, pays coins (three times for a new species) and closes the
+spawn. All of it happens in one SQLite transaction and is idempotent per
+interaction ID.
+
+`/dex [filter]` shows Pokédex progress, duplicates and shinies.
+
+Admins listed in `ADMIN_USER_IDS` can use `/spawn` to force a spawn and
+`/whoami` to look up their own user ID. See [`docs/TESTING.md`](docs/TESTING.md)
+for a live test walkthrough.
 
 ## Not implemented yet
 
-- Spawn scheduling, Pokémon catching, shop/economy, Pokédex milestones and
+- Shop/economy sinks (`/shop`, `/buy`), daily rewards, milestones and
   leaderboards.
-- More API calls (reactions, threads, edits): `docs/build/rest.md` in the
+- More API calls (reactions, threads): `docs/build/rest.md` in the
   Harmony repository.
 - Gateway event reference: `docs/build/gateway.md` in the Harmony repository.

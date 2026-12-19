@@ -1,0 +1,371 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { openDatabase } from '../src/db.mjs'
+import { createSpawnStore } from '../src/spawn-store.mjs'
+import { createSpawnScheduler } from '../src/spawn-scheduler.mjs'
+
+function createFakeClock(start = Date.parse('2026-01-01T00:00:00.000Z')) {
+  let current = start
+  let nextId = 0
+  const timers = new Map()
+
+  function setTimeoutFn(callback, delay) {
+    const id = ++nextId
+    timers.set(id, { callback, at: current + delay })
+    return id
+  }
+
+  function clearTimeoutFn(id) {
+    timers.delete(id)
+  }
+
+  async function advance(ms) {
+    const end = current + ms
+    while (true) {
+      const next = [...timers.entries()]
+        .filter(([, timer]) => timer.at <= end)
+        .sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]
+      if (!next) break
+      const [id, timer] = next
+      timers.delete(id)
+      current = timer.at
+      await timer.callback()
+      await Promise.resolve()
+    }
+    current = end
+  }
+
+  return {
+    now: () => new Date(current),
+    setTimeoutFn,
+    clearTimeoutFn,
+    advance,
+    timerCount: () => timers.size,
+  }
+}
+
+async function withScheduler(run, options = {}) {
+  const database = openDatabase()
+  const store = createSpawnStore(database)
+  const clock = createFakeClock()
+  const sendCalls = []
+  const editCalls = []
+  let messageId = 0
+  const api = {
+    async sendMessage(...args) {
+      sendCalls.push(args)
+      if (options.sendMessage) return options.sendMessage(...args)
+      return { id: `message-${++messageId}` }
+    },
+    async editMessage(...args) {
+      editCalls.push(args)
+      return { id: args[0] }
+    },
+  }
+  const config = {
+    prefix: '!',
+    spawnChannels: [],
+    game: {
+      spawnMinMs: 1_000,
+      spawnMaxMs: 1_000,
+      spawnWindowMs: 120_000,
+      activeChannelWindowMs: 30 * 60_000,
+      antiRepeatHistory: 10,
+      shinyOdds: 512,
+    },
+  }
+  const mergedConfig = {
+    ...config,
+    ...options.config,
+    game: { ...config.game, ...options.config?.game },
+  }
+  const catalog = [{
+    id: 1,
+    name: 'bulbasaur',
+    rarity: 'common',
+    artwork: { normal: null, shiny: null },
+    artworkFallbacks: { normal: null, shiny: null },
+  }]
+  const schedulerOptions = {
+    store,
+    api,
+    config: mergedConfig,
+    catalog: options.catalog ?? catalog,
+    random: options.random ?? (() => 0),
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    log: { log: () => {}, warn: () => {}, error: () => {} },
+  }
+  const scheduler = createSpawnScheduler(schedulerOptions)
+  try {
+    await run({
+      database,
+      store,
+      clock,
+      api,
+      scheduler,
+      sendCalls,
+      editCalls,
+      config: schedulerOptions.config,
+      createAnotherScheduler: () => createSpawnScheduler(schedulerOptions),
+    })
+  } finally {
+    scheduler.stop()
+    database.close()
+  }
+}
+
+test('uses one setTimeout scheduler and does not catch up while every channel is idle', async () => {
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    assert.equal(await scheduler.start(), true)
+    assert.equal(await scheduler.start(), false)
+    await clock.advance(1_000)
+    assert.equal(sendCalls.length, 0)
+
+    store.recordActivity('channel-1', clock.now())
+    await clock.advance(999)
+    assert.equal(sendCalls.length, 0)
+    await clock.advance(1)
+
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0].length, 2, 'missing artwork should send a text-only announcement')
+    const active = store.getActiveSpawns()[0]
+    assert.equal(active.species_id, 1)
+    assert.equal(active.shiny, 1)
+    assert.equal(Date.parse(active.expires_at) - Date.parse(active.spawned_at), 120_000)
+    assert.equal(active.status, 'active')
+    assert.equal(active.message_id, 'message-1')
+  })
+})
+
+test('announces shiny artwork through Harmony URL file parts', async () => {
+  const catalog = [{
+    id: 1,
+    name: 'bulbasaur',
+    rarity: 'common',
+    artwork: {
+      normal: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png',
+      shiny: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/1.png',
+    },
+    artworkFallbacks: { normal: null, shiny: null },
+  }]
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    scheduler.start()
+    await clock.advance(1_000)
+    assert.match(sendCalls[0][1][0].text, /SHINY POKÉMON/)
+    assert.deepEqual(sendCalls[0][1][1], {
+      type: 'file',
+      url: catalog[0].artwork.shiny,
+      fileType: 'image',
+      altText: 'Artwork of bulbasaur',
+    })
+  }, { catalog })
+})
+
+test('shortens the next spawn once after a quiet period without a second timer', async () => {
+  await withScheduler(async ({ clock, scheduler, sendCalls }) => {
+    assert.equal(await scheduler.start(), true)
+    await clock.advance(500)
+    scheduler.noteActivity('channel-1', clock.now())
+    assert.equal(clock.timerCount(), 1)
+
+    await clock.advance(100)
+    scheduler.noteActivity('channel-1', clock.now())
+    assert.equal(clock.timerCount(), 1, 'further messages must not re-arm the quick timer')
+
+    await clock.advance(899)
+    assert.equal(sendCalls.length, 0)
+    await clock.advance(1)
+    assert.equal(sendCalls.length, 1)
+  }, { config: { game: { spawnMinMs: 1_000_000, spawnMaxMs: 1_000_000, quickSpawnMinMs: 1_000, quickSpawnMaxMs: 1_000 } } })
+})
+
+test('keeps the regular interval when the quick first spawn is disabled', async () => {
+  await withScheduler(async ({ clock, scheduler, sendCalls }) => {
+    assert.equal(await scheduler.start(), true)
+    scheduler.noteActivity('channel-1', clock.now())
+    await clock.advance(5_000)
+    assert.equal(sendCalls.length, 0)
+  }, { config: { game: { spawnMinMs: 1_000_000, spawnMaxMs: 1_000_000, quickSpawnMinMs: 0, quickSpawnMaxMs: 0 } } })
+})
+
+test('forces a spawn in a specific channel and keeps one active spawn per channel', async () => {
+  await withScheduler(async ({ scheduler, sendCalls }) => {
+    await scheduler.start()
+    const spawn = await scheduler.spawnNow('channel-9')
+    assert.equal(spawn.channel_id, 'channel-9')
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'channel-9')
+
+    assert.equal(await scheduler.spawnNow('channel-9'), null)
+    assert.equal(sendCalls.length, 1)
+  })
+})
+
+test('uses only configured spawn channels when an allow-list is present', async () => {
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('blocked-channel', clock.now())
+    store.recordActivity('allowed-channel', clock.now())
+    assert.equal(await scheduler.start(), true)
+    await clock.advance(1_000)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'allowed-channel')
+  }, { config: { spawnChannels: ['allowed-channel'] } })
+})
+
+test('expires overdue and unannounced rows during startup without announcing them', async () => {
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    const now = clock.now()
+    store.createSpawn({
+      id: 'expired',
+      channelId: 'channel-a',
+      speciesId: 1,
+      rarity: 'common',
+      shiny: false,
+      spawnedAt: new Date(now.getTime() - 3_000),
+      expiresAt: new Date(now.getTime() - 1),
+    }, 10)
+    store.createSpawn({
+      id: 'unannounced',
+      channelId: 'channel-b',
+      speciesId: 2,
+      rarity: 'common',
+      shiny: false,
+      spawnedAt: now,
+      expiresAt: new Date(now.getTime() + 60_000),
+    }, 10)
+
+    assert.equal(await scheduler.start(), true)
+    assert.deepEqual(store.getActiveSpawns(), [])
+    assert.equal(sendCalls.length, 0)
+  })
+})
+
+test('marks the spawn message as fled when the catch window runs out', async () => {
+  await withScheduler(async ({ clock, scheduler, editCalls }) => {
+    await scheduler.start()
+    await scheduler.spawnNow('channel-1')
+    assert.equal(editCalls.length, 0)
+
+    await clock.advance(120_000)
+    assert.deepEqual(editCalls, [[
+      'message-1',
+      '✨ SHINY POKÉMON! ✨\n🌿 A wild Bulbasaur appeared!\n⭐ Rarity: Common\n\n💨 Bulbasaur fled!',
+    ]])
+  })
+})
+
+test('prevents a second scheduler instance in the same process', async () => {
+  await withScheduler(async ({ scheduler, createAnotherScheduler, clock }) => {
+    assert.equal(await scheduler.start(), true)
+    const duplicate = createAnotherScheduler()
+    assert.equal(await duplicate.start(), false)
+    assert.equal(clock.timerCount(), 1)
+    duplicate.stop()
+  })
+})
+
+test('recovers persisted spawn expiry without reannouncing or rerolling it', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'harmony-bot-spawn-recovery-'))
+  const dbPath = path.join(directory, 'game.db')
+  const clock = createFakeClock()
+  let randomCalls = 0
+  let database = openDatabase(dbPath)
+  const originalStore = createSpawnStore(database)
+  const spawnedAt = clock.now()
+  originalStore.createSpawn({
+    id: 'recovered-spawn',
+    channelId: 'channel-1',
+    speciesId: 1,
+    rarity: 'common',
+    shiny: true,
+    spawnedAt,
+    expiresAt: new Date(spawnedAt.getTime() + 2_000),
+  }, 10)
+  originalStore.setMessageId('recovered-spawn', 'existing-message')
+  database.close()
+
+  database = openDatabase(dbPath)
+  const store = createSpawnStore(database)
+  const sendCalls = []
+  const api = { async sendMessage(...args) { sendCalls.push(args); return { id: 'unexpected' } } }
+  const config = {
+    prefix: '!',
+    spawnChannels: [],
+    game: {
+      spawnMinMs: 1_000_000,
+      spawnMaxMs: 1_000_000,
+      spawnWindowMs: 120_000,
+      activeChannelWindowMs: 30 * 60_000,
+      antiRepeatHistory: 10,
+      shinyOdds: 512,
+    },
+  }
+  const catalog = [{
+    id: 1,
+    name: 'bulbasaur',
+    rarity: 'common',
+    artwork: { normal: null, shiny: null },
+    artworkFallbacks: { normal: null, shiny: null },
+  }]
+  const scheduler = createSpawnScheduler({
+    store,
+    api,
+    config,
+    catalog,
+    random: () => { randomCalls += 1; return 0 },
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    log: { log: () => {}, warn: () => {}, error: () => {} },
+  })
+
+  try {
+    assert.equal(await scheduler.start(), true)
+    assert.equal(randomCalls, 1, 'only a fresh scheduler interval is randomized')
+    assert.equal(sendCalls.length, 0)
+    await clock.advance(1_999)
+    assert.equal(store.getActiveSpawns().length, 1)
+    await clock.advance(1)
+    assert.equal(store.getActiveSpawns().length, 0)
+    assert.equal(sendCalls.length, 0)
+  } finally {
+    scheduler.stop()
+    database.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('expires a pending announcement when the scheduler stops', async () => {
+  let rejectAnnouncement
+  await withScheduler(async ({ store, clock, scheduler }) => {
+    store.recordActivity('channel-1', clock.now())
+    scheduler.start()
+    const tick = clock.advance(1_000)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(store.getActiveSpawns().length, 1)
+
+    scheduler.stop()
+    assert.deepEqual(store.getActiveSpawns(), [])
+    rejectAnnouncement(new Error('request aborted during shutdown'))
+    await tick
+  }, {
+    sendMessage: () => new Promise((_resolve, reject) => { rejectAnnouncement = reject }),
+  })
+})
+
+test('marks a spawn expired when Harmony message delivery fails', async () => {
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    assert.equal(await scheduler.start(), true)
+    await clock.advance(1_000)
+    assert.equal(sendCalls.length, 1)
+    assert.deepEqual(store.getActiveSpawns(), [])
+  }, { sendMessage: async () => { throw new Error('gateway unavailable') } })
+})

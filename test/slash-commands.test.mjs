@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { openDatabase } from '../src/db.mjs'
 import { createPlayerStore } from '../src/player-store.mjs'
-import { PLAYER_SLASH_COMMANDS, executePlayerSlashCommand } from '../src/slash-commands.mjs'
+import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS } from '../src/slash-commands.mjs'
 
 function withStore(run) {
   const database = openDatabase()
@@ -15,29 +15,36 @@ function withStore(run) {
   }
 }
 
-const interaction = (name, user = { id: 'user-1', username: 'alice' }) => ({
+const interaction = (name, user = { id: 'user-1', username: 'alice' }, options = []) => ({
   id: 'interaction-1',
   type: 2,
+  channel_id: 'channel-1',
   user,
-  data: { name, type: 1 },
+  data: { name, type: 1, options },
 })
 
-test('publishes the three requested ephemeral player slash commands', () => {
+test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
-    PLAYER_SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats'],
+    SLASH_COMMANDS.map(({ name }) => name),
+    ['start', 'bal', 'stats', 'catch', 'dex', 'spawn', 'whoami', 'help'],
   )
-  for (const command of PLAYER_SLASH_COMMANDS) {
+  for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
-    assert.deepEqual(command.options, [])
+    assert.ok(Array.isArray(command.options))
     assert.deepEqual(command.required_permissions, [])
   }
+  const catchCommand = SLASH_COMMANDS.find(({ name }) => name === 'catch')
+  assert.equal(catchCommand.options[0].name, 'ball')
+  assert.equal(catchCommand.options[0].type, 3)
+  assert.equal(isPublicSlashCommand('catch'), false)
+  assert.equal(isPublicSlashCommand('bal'), false)
 })
 
 test('/start registers once and does not grant starting resources twice', () => {
   withStore(({ store }) => {
-    const first = executePlayerSlashCommand(interaction('start'), store)
-    const second = executePlayerSlashCommand(interaction('start'), store)
+    const dependencies = { playerStore: store }
+    const first = executeSlashCommand(interaction('start'), dependencies)
+    const second = executeSlashCommand(interaction('start'), dependencies)
     assert.match(first, /Registered.*200 coins.*10 Poké Balls/)
     assert.match(second, /already registered/i)
     assert.equal(store.getBalance('user-1').coins, 200)
@@ -47,10 +54,11 @@ test('/start registers once and does not grant starting resources twice', () => 
 
 test('/bal and /stats show private player data and ask unregistered players to start', () => {
   withStore(({ store }) => {
-    assert.match(executePlayerSlashCommand(interaction('bal'), store), /Use \/start/)
+    const dependencies = { playerStore: store }
+    assert.match(executeSlashCommand(interaction('bal'), dependencies), /Use \/start/)
     store.registerPlayer({ id: 'user-1', username: 'alice' })
-    assert.match(executePlayerSlashCommand(interaction('bal'), store), /Coins: 200[\s\S]*Poké Balls: 10/)
-    const stats = executePlayerSlashCommand(interaction('stats'), store)
+    assert.match(executeSlashCommand(interaction('bal'), dependencies), /Coins: 200[\s\S]*Poké Balls: 10/)
+    const stats = executeSlashCommand(interaction('stats'), dependencies)
     assert.match(stats, /Coins: 200/)
     assert.match(stats, /Poké Balls: 10/)
     assert.match(stats, /Pokémon caught: 0/)
@@ -59,9 +67,87 @@ test('/bal and /stats show private player data and ask unregistered players to s
   })
 })
 
+test('/dex lists caught species with counts, shiny marks and filters', () => {
+  withStore(({ store, database }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const at = new Date().toISOString()
+    const insert = database.raw.prepare(
+      'INSERT INTO dex (user_id, species_id, caught, shiny, first_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    insert.run('user-1', 25, 2, 1, at)
+    insert.run('user-1', 1, 1, 0, at)
+
+    const dependencies = { playerStore: store }
+    const all = executeSlashCommand(interaction('dex'), dependencies)
+    assert.match(all, /Pokédex: 2\/151/)
+    assert.match(all, /#001 Bulbasaur ×1/)
+    assert.match(all, /#025 Pikachu ×2 ✨/)
+
+    const shiny = executeSlashCommand(interaction('dex', undefined, [{ name: 'filter', type: 3, value: 'shiny' }]), dependencies)
+    assert.match(shiny, /Pikachu/)
+    assert.doesNotMatch(shiny, /Bulbasaur/)
+
+    const byName = executeSlashCommand(interaction('dex', undefined, [{ name: 'filter', type: 3, value: 'bulba' }]), dependencies)
+    assert.match(byName, /Bulbasaur/)
+    assert.match(
+      executeSlashCommand(interaction('dex', undefined, [{ name: 'filter', type: 3, value: 'mewtwo' }]), dependencies),
+      /No Pokédex entries match/,
+    )
+  })
+})
+
+test('/catch forwards the ball option and answers with the public catch result', () => {
+  withStore(({ store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const calls = []
+    const catchService = {
+      attemptCatch(input) {
+        calls.push(input)
+        return {
+          status: 'miss',
+          species: { name: 'pikachu' },
+          ball: { name: 'Great Ball' },
+          throwNumber: 1,
+          maxThrows: 3,
+        }
+      },
+    }
+    const reply = executeSlashCommand(
+      interaction('catch', undefined, [{ name: 'ball', type: 3, value: 'greatball' }]),
+      { playerStore: store, catchService },
+    )
+    assert.match(reply, /pikachu broke free/)
+    assert.deepEqual(calls, [{
+      userId: 'user-1',
+      channelId: 'channel-1',
+      ballInput: 'greatball',
+      eventId: 'interaction-1',
+    }])
+  })
+})
+
+test('/spawn is admin-only and /whoami reveals the caller ID', () => {
+  withStore(({ store }) => {
+    const adminUser = { id: 'admin-1', username: 'admin' }
+    const spawned = []
+    const dependencies = {
+      playerStore: store,
+      config: { adminUserIds: new Set(['admin-1']) },
+      scheduler: { spawnNow: (channelId) => { spawned.push(channelId); return { id: 'spawn-1' } } },
+    }
+
+    assert.match(executeSlashCommand(interaction('spawn'), dependencies), /Only configured admins/)
+    assert.deepEqual(spawned, [])
+    assert.equal(executeSlashCommand(interaction('spawn', adminUser), dependencies), 'Spawn created.')
+    assert.deepEqual(spawned, ['channel-1'])
+    assert.match(executeSlashCommand(interaction('whoami', adminUser), dependencies), /admin-1/)
+  })
+})
+
 test('rejects malformed or unknown interactions with safe user-facing messages', () => {
   withStore(({ store }) => {
-    assert.match(executePlayerSlashCommand(interaction('unknown'), store), /not available/i)
-    assert.match(executePlayerSlashCommand(interaction('start', null), store), /identify/i)
+    const dependencies = { playerStore: store }
+    assert.match(executeSlashCommand(interaction('unknown'), dependencies), /not available/i)
+    assert.match(executeSlashCommand(interaction('start', null), dependencies), /identify/i)
   })
 })

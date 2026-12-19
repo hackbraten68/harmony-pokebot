@@ -49,11 +49,11 @@ export function createApi({
     request,
     me: () => request('GET', '/users/@me'),
     registerCommands: (definitions) => request('PUT', '/commands', definitions),
-    deferInteraction: (interactionId) =>
+    deferInteraction: (interactionId, { ephemeral = true } = {}) =>
       request(
         'POST',
         `/interactions/${encodeURIComponent(interactionId)}/callback`,
-        { type: 5, data: { flags: 64 } },
+        { type: 5, data: ephemeral ? { flags: 64 } : {} },
         { timeoutMs: INTERACTION_ACK_TIMEOUT_MS },
       ),
     editInteractionResponse: (interactionId, content) =>
@@ -68,6 +68,9 @@ export function createApi({
     },
     sendMessage: (channelId, content, options = {}) =>
       request('POST', `/channels/${channelId}/messages`, { content, ...options }),
+    // Edits one of the bot's own messages, identified by message ID alone.
+    editMessage: (messageId, content) =>
+      request('PATCH', `/messages/${encodeURIComponent(messageId)}`, { content }),
     // Answers in the same channel or thread, as a reply to the message.
     reply: (message, content) =>
       request('POST', `/channels/${message.channel_id}/messages`, {

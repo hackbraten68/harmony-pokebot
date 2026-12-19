@@ -7,6 +7,7 @@ test('stops the gateway and closes SQLite exactly once', () => {
   const calls = []
   const shutdown = createShutdownHandler({
     api: { abortPendingRequests: () => calls.push('api') },
+    scheduler: { stop: () => calls.push('scheduler') },
     gateway: { stop: () => calls.push('gateway') },
     database: { close: () => calls.push('database') },
     log: { log: () => {}, error: () => {} },
@@ -15,7 +16,7 @@ test('stops the gateway and closes SQLite exactly once', () => {
   shutdown('SIGTERM')
   shutdown('SIGINT')
 
-  assert.deepEqual(calls, ['api', 'gateway', 'database'])
+  assert.deepEqual(calls, ['api', 'scheduler', 'gateway', 'database'])
 })
 
 test('closes SQLite even if gateway shutdown throws', () => {

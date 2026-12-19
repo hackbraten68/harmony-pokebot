@@ -12,8 +12,9 @@ feature warning because `node:sqlite` is still marked experimental in Node 22.
 - `src/db.mjs` enables WAL, normal synchronous mode, foreign keys, and a 5-second
   busy timeout.
 - Versioned migrations are applied once and recorded in `schema_migrations`.
-  The initial migration creates `users`, `inventory`, `pokemon_instances`,
-  `dex`, `spawns`, `throws`, `transactions`, `milestones`, and `meta`.
+  Migration 1 creates `users`, `inventory`, `pokemon_instances`, `dex`, `spawns`,
+  `throws`, `transactions`, `milestones`, and `meta`. Migration 2 adds
+  `channel_activity` for recent human text-channel activity.
 - Existing database files are opened and migrated in place; startup does not
   delete or replace them. Migration SQL and its version record are committed in
   one transaction.
@@ -59,8 +60,9 @@ window while only the invoking member sees the result.
   species, and shiny count. It reads from `pokemon_instances` and `dex`, which
   remain empty until later gameplay work adds catching.
 
-Players must use `/start` before `/bal` or `/stats`. Spawn scheduling and
-catching are intentionally not part of this implementation step.
+Players must use `/start` before `/bal` or `/stats`. Spawn scheduling is
+implemented separately in [`SPAWN_SCHEDULER.md`](SPAWN_SCHEDULER.md); catching
+remains unimplemented.
 
 ## Verification
 

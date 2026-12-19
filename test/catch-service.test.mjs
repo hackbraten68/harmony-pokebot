@@ -1,0 +1,227 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import { openDatabase } from '../src/db.mjs'
+import { createGameConfig } from '../src/config.mjs'
+import { createPlayerStore } from '../src/player-store.mjs'
+import { createSpawnStore } from '../src/spawn-store.mjs'
+import { createCatchService, formatCatchResult } from '../src/catch-service.mjs'
+
+const START = Date.parse('2026-01-01T00:00:00.000Z')
+
+function setup({ now = () => new Date(START), random = () => 0, shiny = false, onCaught = null } = {}) {
+  const database = openDatabase()
+  const config = { game: createGameConfig({}) }
+  const playerStore = createPlayerStore(database, { now })
+  playerStore.registerPlayer({ id: 'user-1', username: 'sam' })
+  playerStore.registerPlayer({ id: 'user-2', username: 'alex' })
+
+  const spawnStore = createSpawnStore(database)
+  const spawnedAt = now()
+  spawnStore.createSpawn({
+    id: 'spawn-1',
+    channelId: 'channel-1',
+    speciesId: 25,
+    rarity: 'common',
+    shiny,
+    spawnedAt,
+    expiresAt: new Date(spawnedAt.getTime() + 120_000),
+  }, 10)
+
+  const service = createCatchService({ database, config, playerStore, now, random, onCaught })
+  return { database, config, playerStore, spawnStore, service }
+}
+
+function count(database, sql, ...params) {
+  return database.raw.prepare(sql).get(...params).count
+}
+
+test('refuses players who have not registered', () => {
+  const { database, service } = setup()
+  try {
+    assert.equal(service.attemptCatch({ userId: 'stranger', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' }).status, 'not_registered')
+    assert.equal(count(database, 'SELECT COUNT(*) AS count FROM throws'), 0)
+  } finally {
+    database.close()
+  }
+})
+
+test('reports no spawn and expires an overdue one', () => {
+  const { database, config, playerStore, spawnStore, service } = setup()
+  try {
+    assert.equal(service.attemptCatch({ userId: 'user-1', channelId: 'channel-2', ballInput: 'pokeball', eventId: 'm1' }).status, 'no_spawn')
+    assert.equal(service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'nonsense', eventId: 'm2' }).status, 'unknown_ball')
+
+    const late = createCatchService({
+      database,
+      config,
+      playerStore,
+      now: () => new Date(START + 120_000),
+    })
+    assert.equal(late.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm3' }).status, 'no_spawn')
+    assert.deepEqual(spawnStore.getActiveSpawns(), [])
+  } finally {
+    database.close()
+  }
+})
+
+test('consumes a ball and records a miss without ending the spawn', () => {
+  const { database, playerStore, spawnStore, service } = setup({ random: () => 0.7 })
+  try {
+    const result = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
+    assert.equal(result.status, 'miss')
+    assert.equal(result.throwNumber, 1)
+    assert.equal(result.maxThrows, 3)
+    assert.equal(playerStore.getItemCount('user-1', 'pokeball'), 9)
+    assert.equal(spawnStore.getActiveSpawns().length, 1)
+    assert.equal(count(database, 'SELECT COUNT(*) AS count FROM throws'), 1)
+  } finally {
+    database.close()
+  }
+})
+
+test('catches atomically: instance, dex, coins, transaction and closed spawn', () => {
+  const { database, playerStore, spawnStore, service } = setup({ random: () => 0.5 })
+  try {
+    const result = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
+    assert.equal(result.status, 'caught')
+    assert.equal(result.firstCatch, true)
+    assert.equal(result.dexCount, 1)
+    assert.equal(result.reward, 75, 'first catch pays 3x the 25 common coins')
+
+    const balance = playerStore.getBalance('user-1')
+    assert.equal(balance.coins, 275)
+    assert.equal(balance.inventory.pokeball, 9)
+
+    const instance = database.raw.prepare('SELECT * FROM pokemon_instances').get()
+    assert.equal(instance.species_id, 25)
+    assert.equal(instance.owner_id, 'user-1')
+    assert.equal(instance.spawn_id, 'spawn-1')
+
+    const dex = database.raw.prepare('SELECT * FROM dex WHERE user_id = ?').get('user-1')
+    assert.equal(dex.species_id, 25)
+    assert.equal(dex.caught, 1)
+    assert.equal(dex.first_instance_id, instance.id)
+
+    assert.equal(count(database, 'SELECT COUNT(*) AS count FROM transactions WHERE user_id = ?', 'user-1'), 1)
+    assert.deepEqual(spawnStore.getActiveSpawns(), [])
+    assert.equal(database.raw.prepare('SELECT status FROM spawns WHERE id = ?').get('spawn-1').status, 'caught')
+  } finally {
+    database.close()
+  }
+})
+
+test('pays the normal reward for a duplicate species and keeps shiny flags', () => {
+  const { database, playerStore, spawnStore, service } = setup({ random: () => 0.5, shiny: true })
+  try {
+    const first = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
+    assert.equal(first.shiny, true)
+    assert.equal(first.reward, 75)
+
+    const spawnedAt = new Date(START)
+    spawnStore.createSpawn({
+      id: 'spawn-2',
+      channelId: 'channel-1',
+      speciesId: 25,
+      rarity: 'common',
+      shiny: false,
+      spawnedAt,
+      expiresAt: new Date(spawnedAt.getTime() + 120_000),
+    }, 10)
+
+    const second = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm2' })
+    assert.equal(second.status, 'caught')
+    assert.equal(second.firstCatch, false)
+    assert.equal(second.reward, 25)
+    assert.equal(playerStore.getBalance('user-1').coins, 300)
+
+    const shinyInstance = database.raw.prepare('SELECT shiny FROM pokemon_instances WHERE owner_id = ?').get('user-1')
+    assert.equal(shinyInstance.shiny, 1)
+  } finally {
+    database.close()
+  }
+})
+
+test('enforces the per-player throw limit and the cooldown', () => {
+  let current = START
+  const { database, service } = setup({ now: () => new Date(current), random: () => 0.99 })
+  try {
+    for (let index = 0; index < 3; index += 1) {
+      const result = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: `m${index}` })
+      assert.equal(result.status, 'miss')
+      current += 3_000
+    }
+    const limited = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm4' })
+    assert.equal(limited.status, 'limit')
+    assert.equal(limited.maxThrows, 3)
+
+    current = START
+    const first = service.attemptCatch({ userId: 'user-2', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm5' })
+    assert.equal(first.status, 'miss')
+    const cooling = service.attemptCatch({ userId: 'user-2', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm6' })
+    assert.equal(cooling.status, 'cooldown')
+    assert.equal(cooling.waitMs, 3_000)
+  } finally {
+    database.close()
+  }
+})
+
+test('reports a missing ball without recording a throw', () => {
+  const { database, playerStore, service } = setup()
+  try {
+    for (let index = 0; index < 10; index += 1) {
+      playerStore.removeItem('user-1', 'pokeball', 1)
+    }
+    const result = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
+    assert.equal(result.status, 'no_ball')
+    assert.equal(count(database, 'SELECT COUNT(*) AS count FROM throws'), 0)
+  } finally {
+    database.close()
+  }
+})
+
+test('is idempotent for a redelivered event ID', () => {
+  const { database, playerStore, service } = setup({ random: () => 0.5 })
+  try {
+    assert.equal(service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' }).status, 'caught')
+    assert.equal(service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' }).status, 'duplicate')
+    assert.equal(playerStore.getBalance('user-1').coins, 275)
+    assert.equal(count(database, 'SELECT COUNT(*) AS count FROM pokemon_instances'), 1)
+    assert.equal(count(database, 'SELECT COUNT(*) AS count FROM transactions'), 1)
+  } finally {
+    database.close()
+  }
+})
+
+test('notifies onCaught with the spawn message and player after the catch', () => {
+  const notifications = []
+  const { database, spawnStore, service } = setup({
+    random: () => 0.5,
+    onCaught: (info) => notifications.push(info),
+  })
+  try {
+    spawnStore.setMessageId('spawn-1', 'message-1')
+    const result = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
+    assert.equal(result.status, 'caught')
+    assert.equal(notifications.length, 1)
+    assert.equal(notifications[0].messageId, 'message-1')
+    assert.equal(notifications[0].username, 'sam')
+    assert.equal(notifications[0].ball.name, 'Poké Ball')
+    assert.equal(notifications[0].species.name, 'pikachu')
+  } finally {
+    database.close()
+  }
+})
+
+test('formats public catch results', () => {
+  assert.match(formatCatchResult({
+    status: 'caught',
+    species: { name: 'pikachu' },
+    shiny: false,
+    ball: { name: 'Poké Ball' },
+    reward: 75,
+    firstCatch: true,
+  }), /pikachu.*Poké Ball.*\+75 coins.*new Pokédex/)
+  assert.match(formatCatchResult({ status: 'miss', species: { name: 'pikachu' }, throwNumber: 1, maxThrows: 3 }), /Throws left: 2/)
+  assert.equal(formatCatchResult({ status: 'duplicate' }), null)
+})

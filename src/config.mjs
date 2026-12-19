@@ -8,11 +8,20 @@ function parseList(raw) {
     .filter(Boolean)
 }
 
-function parsePositiveNumber(raw, fallback) {
+function parsePositiveNumber(raw, fallback, label = 'number') {
   if (raw === undefined || raw === null || raw === '') return fallback
   const num = Number(raw)
   if (!Number.isFinite(num) || num <= 0) {
-    throw new Error(`Expected positive number, got "${raw}"`)
+    throw new Error(`${label} must be a positive number, got "${raw}"`)
+  }
+  return num
+}
+
+function parseNonNegativeNumber(raw, fallback, label = 'number') {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const num = Number(raw)
+  if (!Number.isFinite(num) || num < 0) {
+    throw new Error(`${label} must be a non-negative number, got "${raw}"`)
   }
   return num
 }
@@ -96,6 +105,25 @@ export function createGameConfig(env = {}) {
   if (spawnMaxMinutes < spawnMinMinutes) {
     throw new Error('SPAWN_MAX_MINUTES must be >= SPAWN_MIN_MINUTES')
   }
+  const antiRepeatHistory = Math.trunc(
+    parsePositiveNumber(env.ANTI_REPEAT_HISTORY, 10, 'ANTI_REPEAT_HISTORY'),
+  )
+  if (antiRepeatHistory < 1 || antiRepeatHistory > 150) {
+    throw new Error('ANTI_REPEAT_HISTORY must be between 1 and 150')
+  }
+  const quickSpawnMinMinutes = parseNonNegativeNumber(
+    env.QUICK_SPAWN_MIN_MINUTES,
+    5,
+    'QUICK_SPAWN_MIN_MINUTES',
+  )
+  const quickSpawnMaxMinutes = parseNonNegativeNumber(
+    env.QUICK_SPAWN_MAX_MINUTES,
+    Math.max(10, quickSpawnMinMinutes),
+    'QUICK_SPAWN_MAX_MINUTES',
+  )
+  if (quickSpawnMaxMinutes < quickSpawnMinMinutes) {
+    throw new Error('QUICK_SPAWN_MAX_MINUTES must be >= QUICK_SPAWN_MIN_MINUTES')
+  }
 
   return {
     startingCoins: 200,
@@ -110,9 +138,11 @@ export function createGameConfig(env = {}) {
     throwCooldownMs: parsePositiveNumber(env.THROW_COOLDOWN_SECONDS, 3) * 1000,
     spawnMinMs: spawnMinMinutes * 60_000,
     spawnMaxMs: spawnMaxMinutes * 60_000,
+    quickSpawnMinMs: quickSpawnMinMinutes * 60_000,
+    quickSpawnMaxMs: quickSpawnMaxMinutes * 60_000,
     spawnWindowMs: parsePositiveNumber(env.SPAWN_WINDOW_SECONDS, 120) * 1000,
     activeChannelWindowMs: parsePositiveNumber(env.ACTIVE_CHANNEL_WINDOW_MINUTES, 30) * 60_000,
-    antiRepeatHistory: Math.trunc(parsePositiveNumber(env.ANTI_REPEAT_HISTORY, 10)),
+    antiRepeatHistory,
     chatCoinReward: 1,
     chatCoinCooldownMs: parsePositiveNumber(env.CHAT_COIN_COOLDOWN_SECONDS, 30) * 1000,
     chatCoinDailyCap: Math.trunc(parsePositiveNumber(env.CHAT_COIN_DAILY_CAP, 200)),
@@ -138,7 +168,6 @@ export function loadConfig(env = process.env) {
     baseUrl,
     apiUrl: `${baseUrl}/bot-gateway/api/v1`,
     gatewayUrl: `${baseUrl.replace(/^http/, 'ws')}/bot-gateway/gateway`,
-    prefix: env.BOT_PREFIX || '!',
     dbPath: env.DB_PATH?.trim() || './data/harmony-bot.db',
     backupDir: env.BACKUP_DIR?.trim() || './data/backups',
     spawnChannels,

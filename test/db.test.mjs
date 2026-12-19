@@ -34,6 +34,7 @@ test('initializes every documented table and applies the versioned schema', () =
       'transactions',
       'milestones',
       'meta',
+      'channel_activity',
     ]) {
       assert.ok(tables.includes(table), `missing table ${table}`)
     }
@@ -42,7 +43,10 @@ test('initializes every documented table and applies the versioned schema', () =
       .prepare('SELECT version, name FROM schema_migrations')
       .all()
       .map((row) => ({ ...row }))
-    assert.deepEqual(applied, [{ version: 1, name: MIGRATIONS[0].name }])
+    assert.deepEqual(
+      applied,
+      MIGRATIONS.map(({ version, name }) => ({ version, name })),
+    )
     assert.equal(database.raw.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
   } finally {
     database.close()
@@ -63,7 +67,10 @@ test('uses WAL mode and repeated initialization preserves existing data', async 
         { ...reopened.raw.prepare('SELECT value FROM preserved').get() },
         { value: 'keep-me' },
       )
-      assert.equal(reopened.raw.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count, 1)
+      assert.equal(
+        reopened.raw.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,
+        2,
+      )
       assert.equal(reopened.raw.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
     } finally {
       reopened.close()

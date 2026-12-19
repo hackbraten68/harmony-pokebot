@@ -1,5 +1,5 @@
 // Stop accepting gateway work and close persistent resources on process signals.
-export function createShutdownHandler({ api, gateway, database, log = console }) {
+export function createShutdownHandler({ api, scheduler, gateway, database, log = console }) {
   let handled = false
 
   return (signal) => {
@@ -11,6 +11,12 @@ export function createShutdownHandler({ api, gateway, database, log = console })
       api?.abortPendingRequests?.()
     } catch (error) {
       log.error('Failed to abort pending API requests:', error.message)
+    }
+
+    try {
+      scheduler?.stop()
+    } catch (error) {
+      log.error('Failed to stop spawn scheduler:', error.message)
     }
 
     try {

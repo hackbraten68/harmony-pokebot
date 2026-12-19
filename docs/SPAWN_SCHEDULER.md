@@ -1,0 +1,54 @@
+# Spawn scheduler
+
+The spawn scheduler creates and expires spawns. Catching, ball consumption and
+rewards live in `src/catch-service.mjs` and the `/catch` command.
+
+## Scheduling and eligibility
+
+- One `setTimeout` scheduler runs per bot process. Gateway reconnects do not
+  start another scheduler.
+- The default interval is randomized from 20 to 40 minutes. Set
+  `SPAWN_MIN_MINUTES` and `SPAWN_MAX_MINUTES` to change the bounds.
+- After a quiet period, the first human activity brings the next attempt
+  forward once to a randomized 5–10 minutes (`QUICK_SPAWN_MIN_MINUTES` /
+  `QUICK_SPAWN_MAX_MINUTES`; `0` disables it). It replaces the pending timer
+  instead of adding a second one, and later messages do not keep resetting it.
+- A channel is eligible after human text-channel activity within the last 30
+  minutes. Bot and system messages, the bot's own messages, and threads do not
+  refresh activity.
+- `SPAWN_CHANNELS` optionally limits eligible channels to a comma-separated
+  list of channel IDs. When it is empty, the scheduler uses eligible text
+  channels observed by the bot.
+- If no channel is eligible at a timer tick, the scheduler waits for a new
+  randomized interval. It does not queue or replay missed spawns.
+
+## Spawn choice and lifecycle
+
+- Select a rarity tier with the approved 60/30/9/1 weights, then select a
+  species in that tier while excluding the recent-species buffer. The buffer
+  defaults to 10 and can be set with `ANTI_REPEAT_HISTORY` (maximum 150 of the
+  151-species catalog). If a whole tier is still in the buffer, its oldest
+  entry is released; the tier weights are never renormalized.
+- Roll shiny once at the configured odds (default 1/512) and persist the result
+  before attempting to announce it.
+- A spawn is stored as `active` for two minutes by default. `SPAWN_WINDOW_SECONDS`
+  changes the lifetime. The per-channel partial unique index prevents two
+  active spawns in the same channel.
+- The announcement contains the species, rarity, shiny marker when applicable,
+  artwork URL when available, and the `/catch` instruction. Missing
+  artwork produces a text-only announcement.
+- On delivery failure, the scheduler marks the spawn `expired`. A spawn without
+  a persisted message ID is also expired on restart, so it is never blindly
+  reannounced. Successful active spawns recover their existing expiry timers.
+- Expiry updates the SQLite status to `expired` and edits the original spawn
+  message to `💨 <name> fled!` (keeping its artwork). When a player catches the
+  Pokémon instead, the status becomes `caught` and the catch command edits the
+  same message to `🎉 Caught by <player> with a <ball>!`. A caught spawn's expiry
+  timer fires later but changes nothing.
+- Harmony has no width or height option for message images: a `file` part is
+  shown at the image's natural size. The official artwork is large; the catalog
+  also stores a 96×96 sprite fallback if a smaller spawn image is preferred.
+
+The local species catalog is the only runtime source of Pokémon metadata. The
+scheduler makes no PokéAPI calls. Image URL availability and redistribution
+rights are separate concerns; the catalog stores URLs, not image binaries.

@@ -146,5 +146,12 @@ export function createPlayerStore(
     }
   }
 
-  return { registerPlayer, getBalance, getStats, getItemCount, hasItem, addItem, removeItem }
+  function getDex(userId) {
+    const id = assertText(userId, 'user ID')
+    return raw
+      .prepare('SELECT species_id, caught, shiny FROM dex WHERE user_id = ? ORDER BY species_id')
+      .all(id)
+  }
+
+  return { registerPlayer, getBalance, getStats, getDex, getItemCount, hasItem, addItem, removeItem }
 }

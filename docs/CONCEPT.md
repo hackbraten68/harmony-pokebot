@@ -140,10 +140,10 @@ Starting kit on `/start`: **200 coins + 10 Poké Balls**.
 **Anti-spam filter for chat coins:**
 
 - Bot accounts (`author.bot === true` or the bot's own `bot.id`), system
-  messages, empty messages, and command messages starting with `BOT_PREFIX`
-  (e.g. `!catch`, `!top`, `!spawn`) never grant chat-activity coins.
+  messages and empty messages never grant chat-activity coins.
 - Slash commands arrive via `INTERACTION_CREATE` rather than `MESSAGE_CREATE`
-  and never trigger chat-activity coins either.
+  and never trigger chat-activity coins either. The bot has no `!` prefix
+  commands: Harmony only supports ephemeral replies on interaction callbacks.
 - Both `coins_earned` and `coins_spent` are tracked for economy balancing;
   later phases add extra sinks (consumables, cosmetics, rotating shop offers).
 
@@ -280,7 +280,7 @@ meta(
   online backup API, verified in Node `v22.23.5`), exposed via an admin
   command and/or scheduled backup helper.
 - **Admin access:** gated by `ADMIN_USER_IDS` (comma-separated Harmony user
-  UUIDs in `.env`). Non-listed users cannot invoke admin commands (`!spawn`,
+  UUIDs in `.env`). Non-listed users cannot invoke admin commands (`/spawn`,
   backup).
 - **Centralized config:** intervals, rarity weights, catch multipliers, ball
   prices, cooldowns, daily caps, and `ADMIN_USER_IDS` live in one config module.
@@ -313,22 +313,30 @@ meta(
 | `/help` | Command overview and rules |
 | `/stats` | Coins, balls, catches, Pokédex progress |
 | `/bal` | Wallet and ball inventory |
+| `/whoami` | Show your Harmony user ID |
 | `/daily` | Claim 24 h daily coin bonus |
 | `/shop` | List available balls and prices |
 | `/buy <ball> [count]` | Purchase balls |
 | `/dex [filter]` | Pokédex progress, duplicates, shinies |
 
-### Prefix – public
+### Slash – public
 
 | Command | Purpose |
 |---|---|
-| `!catch [ball]` | Throw a ball at the channel's active spawn (max 3/spawn, 3 s cooldown) |
-| `!top [coins\|dex]` | Public server leaderboard |
-| `!spawn [species]` | Admin only (`ADMIN_USER_IDS`): trigger a spawn manually |
+| `/catch [ball]` | Throw a ball at the channel's active spawn (max 3/spawn, 3 s cooldown) |
+| `/top [coins\|dex]` | Public server leaderboard |
 
-Spawn announcements and catch outcomes are ordinary public channel messages.
-Private responses use slash commands because Harmony supports ephemeral replies
-only on interaction callbacks (`docs/build/commands.md`).
+### Slash – admin (`ADMIN_USER_IDS`)
+
+| Command | Purpose |
+|---|---|
+| `/spawn [species]` | Trigger a spawn manually |
+
+Spawn announcements are ordinary public channel messages. Private responses use
+ephemeral interaction callbacks (`flags: 64`), because Harmony supports
+ephemeral replies only there (`docs/build/commands.md`). `/catch` is also
+answered ephemerally; the public result is the edited spawn message
+(`🎉 Caught by …` / `💨 … fled!`).
 
 ## Roadmap
 
@@ -337,10 +345,10 @@ only on interaction callbacks (`docs/build/commands.md`).
 - static Gen 1 catalog (151 species, explicit rarities, base stats stored for later)
 - SQLite schema, migrations, and `node:sqlite` online backup helper
 - idle-safe spawn loop + restart recovery
-- atomic, idempotent `!catch` (max 3 throws/player/spawn, 3 s cooldown) + individual `pokemon_instances`
-- slash commands (`flags: 64`): `/start`, `/help`, `/stats`, `/bal`, `/daily`, `/shop`, `/buy`, `/dex`
+- atomic, idempotent `/catch` (max 3 throws/player/spawn, 3 s cooldown) + individual `pokemon_instances`
+- slash commands (`flags: 64`): `/start`, `/help`, `/stats`, `/bal`, `/whoami`, `/daily`, `/shop`, `/buy`, `/dex`
 - chat-activity coins (with anti-spam filter & daily cap), `/daily`, Pokédex milestones (25/50/100/151)
-- `!top` leaderboard and `ADMIN_USER_IDS`-protected `!spawn`
+- `/top` leaderboard and `ADMIN_USER_IDS`-protected `/spawn`
 - integration tests (`node:test`) for DB concurrency/idempotency, interactions, attachments, and reconnect
 
 **Phase 2 – long-term motivation**

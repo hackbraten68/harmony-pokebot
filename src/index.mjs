@@ -1,16 +1,15 @@
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 import { createApi } from './api.mjs'
-import { loadCommands } from './commands.mjs'
 import { loadConfig } from './config.mjs'
 import { createGateway } from './gateway.mjs'
 import { openDatabase } from './db.mjs'
 import { createPlayerStore } from './player-store.mjs'
-import { executePlayerSlashCommand, PLAYER_SLASH_COMMANDS } from './slash-commands.mjs'
+import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS } from './slash-commands.mjs'
 import { createShutdownHandler } from './shutdown.mjs'
-
-const here = path.dirname(fileURLToPath(import.meta.url))
+import { createSpawnStore } from './spawn-store.mjs'
+import { createSpawnScheduler } from './spawn-scheduler.mjs'
+import { createCatchService } from './catch-service.mjs'
+import { shouldTrackChannelActivity } from './channel-activity.mjs'
+import { createCaughtPresentation } from './pokemon-catalog.mjs'
 
 const config = loadConfig()
 const api = createApi(config)
@@ -19,7 +18,28 @@ const playerStore = createPlayerStore(database, {
   startingCoins: config.game.startingCoins,
   startingItems: config.game.startingItems,
 })
-const commands = await loadCommands(path.join(here, 'commands'))
+const spawnStore = createSpawnStore(database)
+const spawnScheduler = createSpawnScheduler({ store: spawnStore, api, config })
+const catchService = createCatchService({
+  database,
+  config,
+  playerStore,
+  // Update the original spawn message once the catch is committed.
+  onCaught: ({ messageId, username, ball, species, shiny }) => {
+    if (!messageId) return
+    const presentation = createCaughtPresentation(species, { shiny, username, ballName: ball.name })
+    if (!presentation) return
+    const content = presentation.artworkUrl
+      ? [
+          { type: 'text', text: presentation.content },
+          { type: 'file', url: presentation.artworkUrl, fileType: 'image', altText: `Artwork of ${species.name}` },
+        ]
+      : presentation.content
+    api
+      .editMessage(messageId, content)
+      .catch((err) => console.error('Failed to update the caught spawn message:', err.message))
+  },
+})
 
 let botId = null
 
@@ -28,8 +48,8 @@ const gateway = createGateway({
   onReady: (ready) => {
     botId = ready.bot.id
     console.log(`Connected as ${ready.bot.username}`)
-    api.registerCommands(PLAYER_SLASH_COMMANDS)
-      .then(() => console.log('Registered /start, /bal, and /stats'))
+    api.registerCommands(SLASH_COMMANDS)
+      .then(() => console.log(`Registered slash commands: ${SLASH_COMMANDS.map((c) => `/${c.name}`).join(' ')}`))
       .catch((err) => console.error('Failed to register slash commands:', err.message))
   },
   onEvent: async (t, d) => {
@@ -40,7 +60,7 @@ const gateway = createGateway({
       }
 
       try {
-        await api.deferInteraction(d.id)
+        await api.deferInteraction(d.id, { ephemeral: !isPublicSlashCommand(d.data?.name) })
       } catch (err) {
         console.error(`Failed to acknowledge interaction ${d.id}:`, err.message)
         return
@@ -48,7 +68,12 @@ const gateway = createGateway({
 
       let content
       try {
-        content = executePlayerSlashCommand(d, playerStore)
+        content = executeSlashCommand(d, {
+          playerStore,
+          catchService,
+          scheduler: spawnScheduler,
+          config,
+        })
       } catch (err) {
         console.error(`Slash command "${d.data?.name ?? 'unknown'}" failed:`, err.message)
         content = 'The game could not process your request. Please try again.'
@@ -65,26 +90,26 @@ const gateway = createGateway({
     if (t !== 'MESSAGE_CREATE') return
     // Events can arrive before READY, and bots receive their own messages.
     if (!botId || !d.author || d.author.id === botId) return
-    if (!d.content?.startsWith(config.prefix)) return
-
-    const [name, ...args] = d.content.slice(config.prefix.length).trim().split(/\s+/)
-    const command = commands.get(name?.toLowerCase())
-    if (!command) return
-
-    try {
-      await command.execute({ message: d, args, api, config, commands })
-    } catch (err) {
-      console.error(`Command "${name}" failed:`, err.message)
+    // Messages only feed spawn activity now; all commands are slash commands.
+    if (shouldTrackChannelActivity(d, { botId, spawnChannels: config.spawnChannels })) {
+      spawnScheduler.noteActivity(d.channel_id)
     }
   },
 })
 
-gateway.start()
-
-const shutdown = createShutdownHandler({ api, gateway, database })
+const shutdown = createShutdownHandler({ api, scheduler: spawnScheduler, gateway, database })
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
     shutdown(signal)
     process.exitCode = 0
   })
+}
+
+try {
+  spawnScheduler.start()
+  gateway.start()
+} catch (error) {
+  console.error('Bot startup failed:', error.message)
+  shutdown('startup-failure')
+  process.exitCode = 1
 }
