@@ -120,6 +120,18 @@ export const MIGRATIONS = [
         ON channel_activity(last_human_at);
     `,
   },
+  {
+    version: 3,
+    name: 'add_spawn_mode_and_gamezone_guard',
+    sql: `
+      ALTER TABLE spawns
+        ADD COLUMN mode TEXT NOT NULL DEFAULT 'ambient'
+        CHECK (mode IN ('ambient', 'gamezone'));
+      CREATE UNIQUE INDEX idx_spawns_one_active_gamezone
+        ON spawns(mode)
+        WHERE status = 'active' AND mode = 'gamezone';
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

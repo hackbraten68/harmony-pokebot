@@ -175,12 +175,24 @@ export function createSpawnPresentation(
 }
 
 // Keeps the spawn story in place and replaces the timer/hint with the outcome.
-export function createCaughtPresentation(species, { shiny = false, username, ballName } = {}) {
+// With a resolved custom emoji we emit message parts so Harmony renders the ball
+// image; without one the text form keeps the old unicode fallback.
+export function createCaughtPresentation(species, { shiny = false, username, ballName, emojiPart = null } = {}) {
   if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
-  return {
+  const header = spawnHeaderLines(species, shiny)
+  const presentation = {
     isShiny: Boolean(shiny),
     artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
-    content: [...spawnHeaderLines(species, shiny), '', `✅ Caught by ${username}!`, `🔴 ${ballName}`].join('\n'),
+    content: [...header, '', `✅ Caught by ${username}!`, `🔴 ${ballName}`].join('\n'),
+  }
+  if (!emojiPart?.emoji?.id || !emojiPart?.emoji?.url) return presentation
+  return {
+    ...presentation,
+    contentParts: [
+      { type: 'text', text: [...header, '', `✅ Caught by ${username}!`, ''].join('\n') },
+      { type: 'emoji', emoji: emojiPart.emoji },
+      { type: 'text', text: ` **${ballName}**` },
+    ],
   }
 }
 

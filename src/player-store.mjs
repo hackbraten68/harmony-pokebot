@@ -125,6 +125,140 @@ export function createPlayerStore(
     })
   }
 
+  function purchaseItems({ userId, item, quantity, unitPrice, eventId, reason = 'purchase' } = {}) {
+    const id = assertText(userId, 'user ID')
+    const itemId = assertText(item, 'item')
+    const amount = assertPositiveInteger(quantity)
+    const price = assertPositiveInteger(unitPrice, 'unit price')
+    const event = assertText(eventId, 'event ID')
+    const cost = price * amount
+    if (!Number.isSafeInteger(cost)) throw new TypeError('total price is too large')
+
+    return transaction(() => {
+      requirePlayer(id)
+      if (raw.prepare('SELECT 1 FROM transactions WHERE event_id = ?').get(event)) {
+        return { purchased: false, duplicate: true, coins: getBalance(id).coins }
+      }
+
+      const player = raw.prepare('SELECT coins FROM users WHERE id = ?').get(id)
+      if (player.coins < cost) {
+        return { purchased: false, insufficientCoins: true, cost, coins: player.coins }
+      }
+
+      const debited = raw
+        .prepare('UPDATE users SET coins = coins - ?, coins_spent = coins_spent + ? WHERE id = ? AND coins >= ?')
+        .run(cost, cost, id, cost)
+      if (debited.changes !== 1) throw new Error('Coin balance changed during purchase')
+
+      raw.prepare(`INSERT INTO inventory (user_id, item, count) VALUES (?, ?, ?)
+        ON CONFLICT(user_id, item) DO UPDATE SET count = inventory.count + excluded.count`)
+        .run(id, itemId, amount)
+      raw
+        .prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
+        .run(event, id, -cost, reason, now().toISOString())
+
+      return {
+        purchased: true,
+        cost,
+        coins: player.coins - cost,
+        inventory: getItemCount(id, itemId),
+      }
+    })
+  }
+
+  function claimDaily({ userId, reward, cooldownMs, eventId } = {}) {
+    const id = assertText(userId, 'user ID')
+    const amount = assertPositiveInteger(reward, 'daily reward')
+    const cooldown = assertPositiveInteger(cooldownMs, 'daily cooldown')
+    const event = assertText(eventId, 'event ID')
+    const at = now()
+
+    return transaction(() => {
+      requirePlayer(id)
+      if (raw.prepare('SELECT 1 FROM transactions WHERE event_id = ?').get(event)) {
+        return { claimed: false, duplicate: true }
+      }
+
+      const player = raw.prepare('SELECT coins, daily_at FROM users WHERE id = ?').get(id)
+      if (player.daily_at) {
+        const elapsed = at.getTime() - Date.parse(player.daily_at)
+        if (elapsed < cooldown) {
+          return { claimed: false, waitMs: cooldown - elapsed, coins: player.coins }
+        }
+      }
+
+      raw
+        .prepare('UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ?, daily_at = ? WHERE id = ?')
+        .run(amount, amount, at.toISOString(), id)
+      raw
+        .prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
+        .run(event, id, amount, 'daily', at.toISOString())
+
+      return { claimed: true, reward: amount, coins: player.coins + amount }
+    })
+  }
+
+  function awardChatCoins({ userId, eventId, reward, cooldownMs, dailyCap } = {}) {
+    const id = assertText(userId, 'user ID')
+    const event = assertText(eventId, 'event ID')
+    const amount = assertPositiveInteger(reward, 'chat reward')
+    const cooldown = assertNonNegativeInteger(cooldownMs, 'chat cooldown')
+    const cap = assertNonNegativeInteger(dailyCap, 'daily cap')
+    const at = now()
+    const day = at.toISOString().slice(0, 10)
+
+    return transaction(() => {
+      requirePlayer(id)
+      if (raw.prepare('SELECT 1 FROM transactions WHERE event_id = ?').get(event)) {
+        return { awarded: false, duplicate: true }
+      }
+
+      const player = raw
+        .prepare('SELECT coins, last_coin_at, coins_today, coins_day FROM users WHERE id = ?')
+        .get(id)
+      if (player.last_coin_at && at.getTime() - Date.parse(player.last_coin_at) < cooldown) {
+        return { awarded: false, cooldown: true }
+      }
+
+      const today = player.coins_day === day ? player.coins_today : 0
+      if (today + amount > cap) return { awarded: false, capped: true, coinsToday: today }
+
+      raw
+        .prepare(`UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ?,
+            last_coin_at = ?, coins_today = ?, coins_day = ? WHERE id = ?`)
+        .run(amount, amount, at.toISOString(), today + amount, day, id)
+      raw
+        .prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
+        .run(event, id, amount, 'chat', at.toISOString())
+
+      return { awarded: true, reward: amount, coins: player.coins + amount }
+    })
+  }
+
+  function getLeaderboard(board = 'coins', limit = 10) {
+    if (!Number.isSafeInteger(limit) || limit <= 0) throw new TypeError('limit must be a positive integer')
+    if (board === 'coins') {
+      return raw
+        .prepare('SELECT username, coins AS value FROM users ORDER BY coins DESC, username ASC LIMIT ?')
+        .all(limit)
+    }
+    if (board === 'dex') {
+      return raw
+        .prepare(`SELECT u.username,
+            (SELECT COUNT(*) FROM dex d WHERE d.user_id = u.id) AS value
+          FROM users u ORDER BY value DESC, u.username ASC LIMIT ?`)
+        .all(limit)
+    }
+    if (board === 'shinies') {
+      return raw
+        .prepare(`SELECT u.username,
+            (SELECT COALESCE(SUM(p.shiny), 0) FROM pokemon_instances p WHERE p.owner_id = u.id) AS value
+          FROM users u ORDER BY value DESC, u.username ASC LIMIT ?`)
+        .all(limit)
+    }
+    throw new TypeError(`unknown leaderboard: ${board}`)
+  }
+
   function getStats(userId) {
     const id = assertText(userId, 'user ID')
     const player = raw.prepare('SELECT id, username, coins FROM users WHERE id = ?').get(id)
@@ -153,5 +287,5 @@ export function createPlayerStore(
       .all(id)
   }
 
-  return { registerPlayer, getBalance, getStats, getDex, getItemCount, hasItem, addItem, removeItem }
+  return { registerPlayer, getBalance, getStats, getDex, getLeaderboard, getItemCount, hasItem, addItem, removeItem, purchaseItems, claimDaily, awardChatCoins }
 }

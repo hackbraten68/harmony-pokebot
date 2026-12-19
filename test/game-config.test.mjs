@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createGameConfig, DEFAULT_CATCH_ANIMATION_URLS } from '../src/config.mjs'
+import { createGameConfig, DEFAULT_CATCH_ANIMATION_URLS, loadConfig } from '../src/config.mjs'
 
 test('configures spawn intervals and anti-repeat history within Gen I bounds', () => {
   const defaults = createGameConfig({})
@@ -39,6 +39,31 @@ test('rejects invalid spawn interval order and impossible anti-repeat history', 
   assert.throws(() => createGameConfig({ ANTI_REPEAT_HISTORY: '151' }), /ANTI_REPEAT_HISTORY/)
 })
 
+test('configures the approved economy defaults and allows overrides', () => {
+  const defaults = createGameConfig({})
+  assert.equal(defaults.balls.pokeball.price, 25)
+  assert.equal(defaults.balls.greatball.price, 75)
+  assert.equal(defaults.balls.ultraball.price, 200)
+  assert.equal(defaults.chatCoinReward, 5)
+  assert.equal(defaults.chatCoinCooldownMs, 60_000)
+  assert.equal(defaults.chatCoinDailyCap, 150)
+  assert.equal(defaults.chatCoinMinLength, 5)
+  assert.equal(defaults.dailyRewardCoins, 100)
+  assert.equal(defaults.maxBuyQuantity, 100)
+
+  const custom = createGameConfig({
+    GREATBALL_PRICE: '80',
+    CHAT_COIN_REWARD: '7',
+    CHAT_COIN_COOLDOWN_SECONDS: '90',
+    CHAT_COIN_DAILY_CAP: '120',
+  })
+  assert.equal(custom.balls.greatball.price, 80)
+  assert.equal(custom.balls.pokeball.price, 25)
+  assert.equal(custom.chatCoinReward, 7)
+  assert.equal(custom.chatCoinCooldownMs, 90_000)
+  assert.equal(custom.chatCoinDailyCap, 120)
+})
+
 test('configures default catch animation URLs and supports overriding or disabling them', () => {
   const defaults = createGameConfig({})
   assert.deepEqual(defaults.catchAnimations, DEFAULT_CATCH_ANIMATION_URLS)
@@ -58,5 +83,26 @@ test('configures default catch animation URLs and supports overriding or disabli
   assert.throws(
     () => createGameConfig({ CATCH_ANIMATION_FAIL_URL: 'not-a-url' }),
     /CATCH_ANIMATION_FAIL_URL/,
+  )
+})
+
+test('SPAWN_CHANNELS=* opts into server-wide spawns and an empty list means all channels', () => {
+  const base = { HARMONY_URL: 'https://harmony.example.com', HARMONY_BOT_TOKEN: 'token' }
+  assert.deepEqual(loadConfig({ ...base, SPAWN_CHANNELS: '*' }).spawnChannels, [])
+  assert.deepEqual(loadConfig({ ...base, SPAWN_CHANNELS: '*,channel-1' }).spawnChannels, [])
+  assert.deepEqual(loadConfig({ ...base, SPAWN_CHANNELS: 'channel-1,channel-2' }).spawnChannels, ['channel-1', 'channel-2'])
+  assert.deepEqual(loadConfig(base).spawnChannels, [])
+})
+
+test('ball emoji names default to ball ids and can be overridden', () => {
+  const base = { HARMONY_URL: 'https://harmony.example.com', HARMONY_BOT_TOKEN: 'token' }
+  assert.deepEqual(loadConfig(base).emojiNames, {
+    pokeball: 'pokeball',
+    greatball: 'greatball',
+    ultraball: 'ultraball',
+  })
+  assert.equal(
+    loadConfig({ ...base, GREATBALL_EMOJI_NAME: 'superball' }).emojiNames.greatball,
+    'superball',
   )
 })

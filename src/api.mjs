@@ -49,6 +49,11 @@ export function createApi({
     request,
     me: () => request('GET', '/users/@me'),
     registerCommands: (definitions) => request('PUT', '/commands', definitions),
+    listEmojis: () => request('GET', '/emojis'),
+    listCategories: (serverId) =>
+      request('GET', `/servers/${encodeURIComponent(serverId)}/categories`),
+    listChannels: (serverId) =>
+      request('GET', `/servers/${encodeURIComponent(serverId)}/channels`),
     deferInteraction: (interactionId, { ephemeral = true } = {}) =>
       request(
         'POST',

@@ -142,6 +142,30 @@ export function createCatchService({
       }
       const dexCount = raw.prepare('SELECT COUNT(*) AS count FROM dex WHERE user_id = ?').get(id).count
 
+      const milestones = []
+      for (const milestone of game.milestones ?? []) {
+        if (dexCount < milestone.count) continue
+        const claimed = raw
+          .prepare(`INSERT INTO milestones (user_id, milestone, claimed_at) VALUES (?, ?, ?)
+            ON CONFLICT(user_id, milestone) DO NOTHING`)
+          .run(id, milestone.count, at)
+        if (claimed.changes !== 1) continue
+
+        const milestoneCoins = milestone.coins ?? 0
+        if (milestoneCoins > 0) {
+          raw.prepare('UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ? WHERE id = ?')
+            .run(milestoneCoins, milestoneCoins, id)
+          raw.prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
+            .run(`${event}:milestone:${milestone.count}`, id, milestoneCoins, 'milestone', at)
+        }
+        for (const [item, quantity] of Object.entries(milestone.items ?? {})) {
+          raw.prepare(`INSERT INTO inventory (user_id, item, count) VALUES (?, ?, ?)
+            ON CONFLICT(user_id, item) DO UPDATE SET count = inventory.count + excluded.count`)
+            .run(id, item, quantity)
+        }
+        milestones.push({ count: milestone.count, coins: milestoneCoins, items: milestone.items ?? {} })
+      }
+
       const reward = firstCatch ? rarity.catchCoins * game.firstCatchMultiplier : rarity.catchCoins
       raw
         .prepare('UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ? WHERE id = ?')
@@ -163,6 +187,7 @@ export function createCatchService({
         reward,
         firstCatch,
         dexCount,
+        milestones,
         instanceId,
         username: player.username,
         channelId: channel,
@@ -189,10 +214,19 @@ export function formatCatchResult(result) {
   const name = result.species?.name ?? 'the Pokémon'
 
   switch (result.status) {
-    case 'caught':
+    case 'caught': {
+      const milestones = (result.milestones ?? [])
+        .map((milestone) => {
+          const items = Object.entries(milestone.items ?? {})
+            .map(([item, quantity]) => `${quantity}× ${item}`)
+            .join(', ')
+          return `\n🏅 Milestone ${milestone.count} species! +${milestone.coins} coins${items ? `, ${items}` : ''}`
+        })
+        .join('')
       return `🎉 Caught **${name}**${result.shiny ? ' ✨ SHINY!' : ''} with a ${result.ball.name}! +${result.reward} coins${
         result.firstCatch ? ' (new Pokédex entry, bonus applied)' : ''
-      }`
+      }${milestones}`
+    }
     case 'miss':
       return `💨 ${name} broke free! Throws left: ${result.maxThrows - result.throwNumber}`
     case 'limit':

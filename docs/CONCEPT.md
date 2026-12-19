@@ -85,8 +85,9 @@ grants a **×3 coin bonus**.
 - At most one active spawn per channel; a **2-minute** catch window, after
   which the Pokémon flees.
 - `SPAWN_CHANNELS` (comma-separated channel UUIDs in `.env`) restricts where
-  spawns may appear; if empty, any active text channel seen by the bot is
-  eligible.
+  spawns may appear; if empty or `*`, any active text channel seen by the bot
+  is eligible. The bot's Harmony installation decides which channels it can
+  see (bots hold no roles; see `docs/SPAWN_SCHEDULER.md`).
 - Later: dedicated spawn pools and multipliers for events.
 
 ## Catching
@@ -122,6 +123,10 @@ grants a **×3 coin bonus**.
     date
   - separate shiny collection progress
   - one-time milestone rewards at **25 / 50 / 100 / 151** unique species
+- **Implemented view (decided):** `/dex` is private and pages through all 151
+  species, 12 at a time. Caught species show their checked-in mini sprite,
+  uncaught species a translucent black placeholder, and shinies a `✨` marker.
+  See [`POKEDEX.md`](POKEDEX.md).
 - **After 151 / 151:** there is **no mandatory prestige reset**. Players keep
   their collection permanently; endgame motivation comes from the Shiny
   Pokédex, badges, personal records, and seasonal/community events.
@@ -132,7 +137,7 @@ Starting kit on `/start`: **200 coins + 10 Poké Balls**.
 
 | Source | Reward | Rules |
 |---|---|---|
-| Chat activity | 1 coin / message | 30 s cooldown, **daily cap** (default 200 coins/day) |
+| Chat activity | 5 coins / message | 60 s cooldown, **daily cap** (default 150 coins/day, UTC), at least 5 non-whitespace characters |
 | `/daily` | 100 coins | 24 h cooldown |
 | Catch | 25 / 50 / 150 / 500 coins | ×3 on first catch of that species |
 | Pokédex milestones | Bonus coins / balls | One-time at 25 / 50 / 100 / 151 species |
@@ -150,8 +155,8 @@ Starting kit on `/start`: **200 coins + 10 Poké Balls**.
 | Item | Price | Catch multiplier |
 |---|---|---|
 | Poké Ball (`pokeball`) | 25 | 1.0× |
-| Great Ball (`greatball`) | 100 | 1.5× |
-| Ultra Ball (`ultraball`) | 300 | 2.0× |
+| Great Ball (`greatball`) | 75 | 1.5× |
+| Ultra Ball (`ultraball`) | 200 | 2.0× |
 
 ## XP and leveling (intentionally open for Phase 2)
 
@@ -317,7 +322,7 @@ meta(
 | `/daily` | Claim 24 h daily coin bonus |
 | `/shop` | List available balls and prices |
 | `/buy <ball> [count]` | Purchase balls |
-| `/dex [filter]` | Pokédex progress, duplicates, shinies |
+| `/dex [filter] [page]` | Pokédex progress, duplicates, shinies, mini sprites |
 
 ### Slash – public
 

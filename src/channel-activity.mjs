@@ -26,3 +26,26 @@ export function shouldTrackChannelActivity(message, { botId, spawnChannels = [] 
   if (spawnChannels.length > 0 && !spawnChannels.includes(message.channel_id)) return false
   return true
 }
+
+function messageText(message) {
+  const content = message?.content
+  if (typeof content === 'string') return content
+  const parts = Array.isArray(content)
+    ? content
+    : Array.isArray(message?.content_raw)
+      ? message.content_raw
+      : []
+  return parts
+    .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join(' ')
+}
+
+/** Anti-spam filter for chat-activity coins: a real human text message of some length. */
+export function qualifiesForChatCoins(message, { botId, minLength = 5 } = {}) {
+  if (!isHumanMessage(message, botId)) return false
+  if (typeof message.id !== 'string' || message.id.trim() === '') return false
+  if (typeof message.channel_id !== 'string' || message.channel_id.trim() === '') return false
+  if (!isTextChannelMessage(message)) return false
+  return messageText(message).replace(/\s+/g, '').length >= minLength
+}

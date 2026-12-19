@@ -2,8 +2,15 @@
 
 A casual Generation I Pokémon collection bot for
 [Harmony](https://github.com/y4my4my4m/harmony). The current MVP includes the
-local Generation I catalog, persistent player registration, the automatic
-spawn lifecycle and ball-based catching.
+local Generation I catalog, persistent player registration, automatic spawns,
+ball-based catching, the economy and a private Pokédex with mini sprites.
+Players join with `/start`; spawns and their catch/flee results are public, all
+status commands answer privately.
+
+New to the bot? Start with the [player guide](docs/PLAYER_GUIDE.md), then use
+[game mechanics](docs/GAME_MECHANICS.md) for the exact rules. Operators should
+read [setup](#setup), [configuration](#configuration) and
+[operations](#operations).
 
 ## Requirements
 
@@ -28,6 +35,9 @@ spawn lifecycle and ball-based catching.
    ```bash
    set -a; source .env; set +a
    ```
+   Alternatively Node can load the file directly: `node --env-file=.env src/index.mjs`.
+   All optional settings (spawn intervals, ball emoji names, Pokédex asset host,
+   economy values) are documented in `.env.example`.
 
 4. Run it:
 
@@ -36,11 +46,11 @@ spawn lifecycle and ball-based catching.
    ```
 
 In a server channel where the bot can post, use `/start` to register. The bot
-also provides `/bal`, `/stats`, `/dex`, `/catch`, `/whoami` and `/help`; every
-slash-command reply is ephemeral (`flags: 64`), while public spawn, catch and
-flee events update the channel's spawn message directly. Harmony only supports
-ephemeral replies on slash-command interactions, so the bot has no `!` prefix
-commands.
+also provides `/bal`, `/stats`, `/shop`, `/buy`, `/daily`, `/dex`, `/catch`,
+`/top`, `/whoami` and `/help`; every slash-command reply is ephemeral
+(`flags: 64`), while public spawn, catch and flee events update the channel's
+spawn message directly. Harmony only supports ephemeral replies on
+interaction callbacks, so the bot has no `!` prefix commands.
 
 ## Running in Docker (e.g. on a Raspberry Pi)
 
@@ -86,28 +96,38 @@ one you put in `.env`.
 
 ```
 harmony-bot/
-├── .env.example        # HARMONY_URL, HARMONY_BOT_TOKEN
+├── .env.example        # Harmony credentials + optional game overrides
 ├── .dockerignore
 ├── Dockerfile          # node:22-alpine, amd64/arm64
 ├── docker-compose.yml  # service plus persistent /app/data volume
+├── assets/
+│   └── pokedex/        # 151 tracked sprites + unknown.png placeholder
+├── docs/
+│   ├── PLAYER_GUIDE.md   # quickstart and command reference for players
+│   ├── GAME_MECHANICS.md # implemented rules and balancing tables
+│   ├── POKEDEX.md        # sprite assets, layout and filters
+│   └── ...               # concept, catalog, spawn, catch and test details
 ├── package.json        # type: module, Node >=22, start/dev/test/db:backup
 ├── scripts/
 │   ├── backup-database.mjs # manual online SQLite backup
 │   └── sync-pokemon.mjs    # refresh local Pokémon catalog
-└── src/
-    ├── index.mjs        # config, persistence, command and gateway wiring
-    ├── config.mjs       # environment and game settings
-    ├── api.mjs          # Harmony REST helper
-    ├── db.mjs           # SQLite migrations, transactions and online backup
-    ├── player-store.mjs # registration, inventory, balance and stats
-    ├── catch-service.mjs # throw limits, catch chance, rewards, Pokédex
-    ├── spawn-store.mjs # activity tracking and durable spawn state
-    ├── spawn-selection.mjs # weighted rarity, anti-repeat and shiny rolls
-    ├── spawn-scheduler.mjs # timers, announcement, recovery and expiry
-    ├── channel-activity.mjs # filters human text-channel messages
-    ├── slash-commands.mjs # /start, /bal, /stats, /catch, /spawn, /whoami, /help
-    ├── gateway.mjs      # WebSocket identify, heartbeat and reconnect
-    └── data/            # checked-in Gen 1 catalog JSON
+├── src/
+│   ├── index.mjs        # config, persistence, command and gateway wiring
+│   ├── config.mjs       # environment and game settings
+│   ├── api.mjs          # Harmony REST helper
+│   ├── db.mjs           # SQLite migrations, transactions and online backup
+│   ├── player-store.mjs # registration, inventory, balance and stats
+│   ├── catch-service.mjs # throw limits, catch chance, rewards, Pokédex
+│   ├── spawn-store.mjs # activity tracking and durable spawn state
+│   ├── spawn-selection.mjs # weighted rarity, anti-repeat and shiny rolls
+│   ├── spawn-scheduler.mjs # timers, announcement, recovery and expiry
+│   ├── channel-activity.mjs # filters human text-channel messages
+│   ├── emoji-catalog.mjs # resolves configured ball emojis through GET /emojis
+│   ├── pokedex-assets.mjs # sprite URL mapping and page size
+│   ├── slash-commands.mjs # all player, game and admin commands
+│   ├── gateway.mjs      # WebSocket identify, heartbeat and reconnect
+│   └── data/            # checked-in Gen 1 catalog JSON
+└── test/               # node:test suites for every subsystem above
 ```
 
 ## Pokémon catalog
@@ -128,6 +148,46 @@ snapshot. Copy backups off the volume for disk-loss recovery. See
 [`docs/PLAYER_PERSISTENCE.md`](docs/PLAYER_PERSISTENCE.md).
 
 Run `npm test` for the database, registration, slash-command and catalog tests.
+
+## Commands and player guide
+
+Use `/start` once to register (200 coins + 10 Poké Balls). `/help` lists the
+commands in chat; the full player-facing walkthrough is in
+[`docs/PLAYER_GUIDE.md`](docs/PLAYER_GUIDE.md). All replies are private except
+spawn announcements, their public catch/flee edits and `/top`.
+
+| Command | Visibility | Purpose |
+|---|---|---|
+| `/start` | private | Register and receive the starting kit |
+| `/bal` | private | Coins and ball inventory |
+| `/stats` | private | Catches, unique species and shinies |
+| `/shop`, `/buy <ball> [count]` | private | Prices and buying 1–100 balls |
+| `/daily` | private | 100 coins once per 24 h |
+| `/dex [filter] [page]` | private | 12 species per page with mini sprites |
+| `/catch [ball]` | private reply, public result | Throw at the active spawn |
+| `/top [coins\|dex\|shinies]` | public | Server leaderboard |
+| `/whoami` | private | Show your Harmony user ID |
+| `/spawn [species]` | admin | Force a spawn in the current channel |
+
+## Configuration
+
+Everything optional lives in `.env.example`; `.env` itself is never committed.
+The most useful overrides for a live server:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SPAWN_MIN_MINUTES` / `SPAWN_MAX_MINUTES` | `20` / `40` | Randomized interval between spawn attempts |
+| `QUICK_SPAWN_MIN_MINUTES` / `QUICK_SPAWN_MAX_MINUTES` | `5` / `10` | One shortened attempt after inactivity; `0` disables it |
+| `SPAWN_WINDOW_SECONDS` | `120` | Catch window before the Pokémon flees |
+| `SPAWN_CHANNELS` | empty (all visible text channels) | Optional channel-ID allow-list; `*` also means all |
+| `ANTI_REPEAT_HISTORY` | `10` | Recent species excluded from the next spawn |
+| `POKEDEX_ASSET_BASE_URL` | GitHub raw path | Host for the checked-in `assets/pokedex/` PNGs |
+| `POKEBALL_EMOJI_NAME`, `GREATBALL_EMOJI_NAME`, `ULTRABALL_EMOJI_NAME` | ball IDs | Uploaded Harmony emoji names; missing emojis fall back to text |
+| `ADMIN_USER_IDS` | empty | Harmony user IDs allowed to use `/spawn` |
+| `DB_PATH`, `BACKUP_DIR` | `./data/harmony-bot.db`, `./data/backups` | Local persistence locations |
+
+Exact economy and catch settings are in [`docs/GAME_MECHANICS.md`](docs/GAME_MECHANICS.md);
+the authoritative defaults are in `src/config.mjs`.
 
 ## Adding a slash command
 
@@ -156,45 +216,80 @@ The scheduler uses human activity from the last 30 minutes, waits a randomized
 20–40 minutes between attempts, and persists each spawn for two minutes. After
 a quiet period the first activity brings the next attempt forward once to 5–10
 minutes. The scheduler recovers active spawns after restart without
-reannouncing them.
+reannouncing them. Rarity weights are 60/30/9/1, with a recent-species buffer
+and a 1/512 shiny roll.
 
-See [`docs/SPAWN_SCHEDULER.md`](docs/SPAWN_SCHEDULER.md).
+See [`docs/SPAWN_SCHEDULER.md`](docs/SPAWN_SCHEDULER.md) for delivery details and
+[`docs/GAME_MECHANICS.md`](docs/GAME_MECHANICS.md) for the rules.
 
 ## Catching
 
 `/catch [pokeball|greatball|ultraball]` throws a ball at the active spawn in
-the channel. The answer is ephemeral and includes an animated capture or
-break-free GIF (see [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md)); the
-channel sees the result in the updated spawn message (`✅ Caught by …` or
-`💨 … fled!`). Each player has at
-most three throws per spawn with a 3-second cooldown. A throw consumes the
-ball; the catch chance is the rarity's base chance times the ball multiplier,
-capped at 90%. A successful catch creates a persisted Pokémon instance,
-updates the Pokédex, pays coins (three times for a new species) and closes the
-spawn. All of it happens in one SQLite transaction and is idempotent per
-interaction ID.
+the channel. The private answer includes an animated capture or break-free GIF
+(see [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md)); the channel sees the
+result in the updated spawn message (`✅ Caught by …` or `💨 … fled!`). Each
+player has at most three throws per spawn with a 3-second cooldown. A throw
+consumes the ball; the catch chance is the rarity's base chance times the ball
+multiplier, capped at 90 %. A successful catch creates a persisted Pokémon
+instance, updates the Pokédex, pays coins (three times for a new species) and
+closes the spawn. All of it happens in one SQLite transaction and is idempotent
+per interaction ID. The public catch text uses the configured custom ball
+emoji as a real `emoji` part when Harmony resolves it, otherwise a text
+fallback; a missing emoji never blocks a catch.
 
-`/dex [filter]` shows Pokédex progress, duplicates and shinies.
+Admins listed in `ADMIN_USER_IDS` can use `/spawn [species]` to force a spawn
+(name or National Dex number) and `/whoami` to look up their own user ID. See
+[`docs/TESTING.md`](docs/TESTING.md) for a live test walkthrough.
 
-Admins listed in `ADMIN_USER_IDS` can use `/spawn` to force a spawn and
-`/whoami` to look up their own user ID. See [`docs/TESTING.md`](docs/TESTING.md)
-for a live test walkthrough.
+## Economy
+
+`/shop` lists the balls and prices; `/buy <ball> [count]` buys 1–100 at once.
+Purchases are one SQLite transaction with an idempotent event ID, so a
+redelivered interaction never charges twice and balances can never go
+negative. `/daily` pays a 100-coin bonus once per 24 h, and chat messages earn
+5 coins (60 s cooldown, 150 coins per UTC day, at least 5 non-whitespace
+characters). Pokédex milestones at 25 / 50 / 100 / 151 species pay one-time
+coin and ball bonuses inside the catch transaction. `/top [coins|dex|shinies]`
+shows the server leaderboard. All catch rewards and prices are documented in
+[`docs/GAME_MECHANICS.md`](docs/GAME_MECHANICS.md).
+
+## Pokédex
+
+`/dex [filter] [page]` is private and lists 12 National Dex species per page.
+Caught species get their checked-in mini sprite (`assets/pokedex/`), uncaught
+species get a translucent black placeholder, and shinies are marked with `✨`.
+The filter accepts `shiny`, a name or a Dex number. Everything needed to host
+the sprites is a checked-in repo path; the bot only sends URLs to Harmony.
+
+See [`docs/POKEDEX.md`](docs/POKEDEX.md).
+
+## Operations
+
+- `npm test` runs the whole `node:test` suite (catalog, database, catching,
+  scheduler, emoji catalog, Pokédex assets, slash commands and gateway).
+- `npm run db:backup` writes a consistent SQLite snapshot to `BACKUP_DIR`;
+  Docker users can call `docker compose exec bot npm run db:backup`.
+- Shut the bot down cleanly so pending REST calls are cancelled, the gateway is
+  closed and SQLite is closed exactly once.
+- The bot makes only outgoing connections. In Docker no ports need publishing;
+  on any host it needs network access to the Harmony gateway and REST API plus
+  write access to `./data`.
+- For a live test walkthrough see [`docs/TESTING.md`](docs/TESTING.md); for the
+  full design rationale see [`docs/CONCEPT.md`](docs/CONCEPT.md).
 
 ## Not implemented yet
 
-- Catch animation polish & biome backgrounds: the `v1` generic capture/fail
-  GIFs work for now, but need a visual polish pass plus type-matched biome
-  scenes (e.g. Bug/Grass Pokémon in grassland, Geodude/Graveler in mountains).
-  See [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md).
-- Ephemeral reply UX: revisit how ephemeral replies are dismissed or collapsed
-  (e.g. collapsing the catch GIF after playback or adding an auto-dismiss /
-  delete capability in Harmony).
-- Spawn artwork size: Harmony has no width/height option, so the official
-  artwork fills the message. Revisit this: resize images ahead of time (needs
-  an image library and a public URL host) and use the small sprite for the
-  Pokédex.
-- Shop/economy sinks (`/shop`, `/buy`), daily rewards, milestones and
-  leaderboards.
-- More API calls (reactions, threads): `docs/build/rest.md` in the
-  Harmony repository.
-- Gateway event reference: `docs/build/gateway.md` in the Harmony repository.
+These are deliberately out of scope for the current playable version; the docs
+and teasers do not promise them:
+
+- Team assembly, dojo/leveling, per-Pokémon levels and gender.
+- Master Ball and other 100 % catch guarantees.
+- Dynamically rendered per-spawn cards with level/gender baked into the image.
+- Catch animation polish & type-matched biome backgrounds: the `v1` generic
+  capture/fail GIFs work for now. See [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md).
+- Ephemeral reply UX (collapsing/auto-dismissing the catch GIF).
+- Public Pokédex showcase; `/dex` stays private by decision.
+- Traded Pokémon, achievements, missions and seasonal events.
+
+Reference material for later Harmony integrations: `docs/build/rest.md` and
+`docs/build/gateway.md` in the Harmony repository.

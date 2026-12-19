@@ -97,6 +97,27 @@ test('builds caught and fled presentations that keep the spawn story', () => {
   assert.match(fled.content, /💨 Pikachu fled!/)
 })
 
+test('caught presentation uses a custom ball emoji part when one is supplied', () => {
+  const species = getPokemonById(25)
+  const emoji = { id: 'emoji-uuid', name: 'greatball', url: 'https://chat.example/emojis/greatball.png' }
+  const caught = createCaughtPresentation(species, {
+    username: 'sam',
+    ballName: 'Great Ball',
+    emojiPart: { type: 'emoji', emoji },
+  })
+
+  assert.deepEqual(caught.contentParts, [
+    {
+      type: 'text',
+      text: '🌿 A wild Pikachu appeared!\n⭐ Rarity: Rare\n\n✅ Caught by sam!\n',
+    },
+    { type: 'emoji', emoji },
+    { type: 'text', text: ' **Great Ball**' },
+  ])
+  assert.equal(caught.contentParts[0].text.includes('🔴'), false)
+  assert.match(caught.content, /🔴 Great Ball/)
+})
+
 test('applies the five user-approved rarity moves', () => {
   const assignments = createRarityAssignments(rarityMap)
   assert.deepEqual(

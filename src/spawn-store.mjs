@@ -1,5 +1,8 @@
 import { RARITIES } from './config.mjs'
 
+const SPAWN_MODES = new Set(['ambient', 'gamezone'])
+const GAMEZONE_CURSOR_KEY = 'gamezone_round_robin_next'
+
 function assertText(value, label) {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new TypeError(`${label} must be a non-empty string`)
@@ -69,10 +72,12 @@ export function createSpawnStore(database) {
     return readHistory(raw, limit)
   }
 
-  function createSpawn(spawn, historyLimit = 10) {
+  function createSpawn(spawn, historyLimit = 10, { roundRobinNext = null } = {}) {
     if (!spawn || typeof spawn !== 'object') throw new TypeError('spawn must be an object')
     const id = assertText(spawn.id, 'spawn ID')
     const channelId = assertText(spawn.channelId, 'channel ID')
+    const mode = spawn.mode ?? 'ambient'
+    if (!SPAWN_MODES.has(mode)) throw new TypeError('spawn mode is invalid')
     const speciesId = assertPositiveInteger(spawn.speciesId, 'species ID')
     if (!Object.hasOwn(RARITIES, spawn.rarity)) throw new TypeError('spawn rarity is invalid')
     if (typeof spawn.shiny !== 'boolean') throw new TypeError('spawn shiny flag must be boolean')
@@ -82,16 +87,29 @@ export function createSpawnStore(database) {
     if (!Number.isSafeInteger(historyLimit) || historyLimit < 0) {
       throw new TypeError('history limit must be a non-negative integer')
     }
+    const nextCursor = roundRobinNext === null ? null : assertText(roundRobinNext, 'round robin next channel')
 
     return transaction(() => {
       const existing = raw.prepare(`SELECT * FROM spawns
         WHERE channel_id = ? AND status = 'active'`).get(channelId)
       if (existing) return { created: false, spawn: existing }
+      if (mode === 'gamezone') {
+        const activeGameZoneSpawn = raw.prepare(
+          "SELECT * FROM spawns WHERE status = 'active' AND mode = 'gamezone' LIMIT 1",
+        ).get()
+        if (activeGameZoneSpawn) return { created: false, spawn: activeGameZoneSpawn }
+      }
 
       raw.prepare(`INSERT INTO spawns
-        (id, channel_id, species_id, rarity, shiny, spawned_at, expires_at, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`)
-        .run(id, channelId, speciesId, spawn.rarity, Number(spawn.shiny), spawnedAt, expiresAt)
+        (id, channel_id, mode, species_id, rarity, shiny, spawned_at, expires_at, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`)
+        .run(id, channelId, mode, speciesId, spawn.rarity, Number(spawn.shiny), spawnedAt, expiresAt)
+
+      if (nextCursor) {
+        raw.prepare(`INSERT INTO meta (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+          .run(GAMEZONE_CURSOR_KEY, nextCursor)
+      }
 
       if (historyLimit > 0) {
         const history = readHistory(raw, Number.MAX_SAFE_INTEGER)
@@ -136,6 +154,24 @@ export function createSpawnStore(database) {
     return raw.prepare("SELECT * FROM spawns WHERE status = 'active' ORDER BY spawned_at, id").all()
   }
 
+  function getActiveSpawnCount(mode = 'ambient') {
+    if (!SPAWN_MODES.has(mode)) throw new TypeError('spawn mode is invalid')
+    return raw
+      .prepare("SELECT COUNT(*) AS count FROM spawns WHERE status = 'active' AND mode = ?")
+      .get(mode).count
+  }
+
+  function getGameZoneCursor() {
+    return raw.prepare('SELECT value FROM meta WHERE key = ?').get(GAMEZONE_CURSOR_KEY)?.value ?? null
+  }
+
+  function setGameZoneCursor(channelId) {
+    const value = assertText(channelId, 'round robin next channel')
+    raw.prepare(`INSERT INTO meta (key, value) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+      .run(GAMEZONE_CURSOR_KEY, value)
+  }
+
   return {
     recordActivity,
     listEligibleChannels,
@@ -146,5 +182,8 @@ export function createSpawnStore(database) {
     expireOverdueSpawns,
     expireUndeliveredSpawns,
     getActiveSpawns,
+    getActiveSpawnCount,
+    getGameZoneCursor,
+    setGameZoneCursor,
   }
 }

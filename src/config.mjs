@@ -1,4 +1,5 @@
 // Reads and validates environment + central game balancing configuration.
+import { DEFAULT_POKEDEX_ASSET_BASE_URL } from './pokedex-assets.mjs'
 
 function parseList(raw) {
   if (!raw) return []
@@ -24,6 +25,23 @@ function parseNonNegativeNumber(raw, fallback, label = 'number') {
     throw new Error(`${label} must be a non-negative number, got "${raw}"`)
   }
   return num
+}
+
+function parseBoolean(raw, fallback, label = 'boolean') {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const value = String(raw).trim().toLowerCase()
+  if (['1', 'true', 'yes', 'on'].includes(value)) return true
+  if (['0', 'false', 'no', 'off'].includes(value)) return false
+  throw new Error(`${label} must be true or false, got "${raw}"`)
+}
+
+function parseChoice(raw, allowed, fallback, label) {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const value = String(raw).trim().toLowerCase()
+  if (!allowed.includes(value)) {
+    throw new Error(`${label} must be one of ${allowed.join(', ')}, got "${raw}"`)
+  }
+  return value
 }
 
 function parseAnimationUrl(raw, fallback, label = 'URL') {
@@ -55,14 +73,14 @@ export const BALLS = Object.freeze({
     id: 'greatball',
     name: 'Great Ball',
     aliases: Object.freeze(['greatball', 'great', 'gb']),
-    price: 100,
+    price: 75,
     multiplier: 1.5,
   }),
   ultraball: Object.freeze({
     id: 'ultraball',
     name: 'Ultra Ball',
     aliases: Object.freeze(['ultraball', 'ultra', 'ub']),
-    price: 300,
+    price: 200,
     multiplier: 2.0,
   }),
 })
@@ -122,6 +140,15 @@ export function createGameConfig(env = {}) {
   if (spawnMaxMinutes < spawnMinMinutes) {
     throw new Error('SPAWN_MAX_MINUTES must be >= SPAWN_MIN_MINUTES')
   }
+  const gameZoneSpawnMinMinutes = parsePositiveNumber(env.GAME_SPAWN_MIN_MINUTES, 10, 'GAME_SPAWN_MIN_MINUTES')
+  const gameZoneSpawnMaxMinutes = parsePositiveNumber(
+    env.GAME_SPAWN_MAX_MINUTES,
+    Math.max(15, gameZoneSpawnMinMinutes),
+    'GAME_SPAWN_MAX_MINUTES',
+  )
+  if (gameZoneSpawnMaxMinutes < gameZoneSpawnMinMinutes) {
+    throw new Error('GAME_SPAWN_MAX_MINUTES must be >= GAME_SPAWN_MIN_MINUTES')
+  }
   const antiRepeatHistory = Math.trunc(
     parsePositiveNumber(env.ANTI_REPEAT_HISTORY, 10, 'ANTI_REPEAT_HISTORY'),
   )
@@ -142,10 +169,20 @@ export function createGameConfig(env = {}) {
     throw new Error('QUICK_SPAWN_MAX_MINUTES must be >= QUICK_SPAWN_MIN_MINUTES')
   }
 
+  const balls = Object.fromEntries(
+    Object.entries(BALLS).map(([id, ball]) => [
+      id,
+      Object.freeze({
+        ...ball,
+        price: Math.trunc(parsePositiveNumber(env[`${id.toUpperCase()}_PRICE`], ball.price, `${id.toUpperCase()}_PRICE`)),
+      }),
+    ]),
+  )
+
   return {
     startingCoins: 200,
     startingItems: { pokeball: 10 },
-    balls: BALLS,
+    balls,
     rarities: RARITIES,
     milestones: DEFAULT_MILESTONES,
     firstCatchMultiplier: 3,
@@ -155,14 +192,17 @@ export function createGameConfig(env = {}) {
     throwCooldownMs: parsePositiveNumber(env.THROW_COOLDOWN_SECONDS, 3) * 1000,
     spawnMinMs: spawnMinMinutes * 60_000,
     spawnMaxMs: spawnMaxMinutes * 60_000,
+    gameZoneSpawnMinMs: gameZoneSpawnMinMinutes * 60_000,
+    gameZoneSpawnMaxMs: gameZoneSpawnMaxMinutes * 60_000,
     quickSpawnMinMs: quickSpawnMinMinutes * 60_000,
     quickSpawnMaxMs: quickSpawnMaxMinutes * 60_000,
     spawnWindowMs: parsePositiveNumber(env.SPAWN_WINDOW_SECONDS, 120) * 1000,
     activeChannelWindowMs: parsePositiveNumber(env.ACTIVE_CHANNEL_WINDOW_MINUTES, 30) * 60_000,
     antiRepeatHistory,
-    chatCoinReward: 1,
-    chatCoinCooldownMs: parsePositiveNumber(env.CHAT_COIN_COOLDOWN_SECONDS, 30) * 1000,
-    chatCoinDailyCap: Math.trunc(parsePositiveNumber(env.CHAT_COIN_DAILY_CAP, 200)),
+    chatCoinReward: Math.trunc(parsePositiveNumber(env.CHAT_COIN_REWARD, 5, 'CHAT_COIN_REWARD')),
+    chatCoinCooldownMs: parsePositiveNumber(env.CHAT_COIN_COOLDOWN_SECONDS, 60) * 1000,
+    chatCoinDailyCap: Math.trunc(parsePositiveNumber(env.CHAT_COIN_DAILY_CAP, 150)),
+    chatCoinMinLength: Math.trunc(parsePositiveNumber(env.CHAT_COIN_MIN_LENGTH, 5)),
     dailyRewardCoins: Math.trunc(parsePositiveNumber(env.DAILY_REWARD_COINS, 100)),
     dailyCooldownMs: parsePositiveNumber(env.DAILY_COOLDOWN_HOURS, 24) * 3_600_000,
     maxBuyQuantity: Math.trunc(parsePositiveNumber(env.MAX_BUY_QUANTITY, 100)),
@@ -189,8 +229,19 @@ export function loadConfig(env = process.env) {
   if (!url) throw new Error('HARMONY_URL is not set (see .env.example)')
 
   const baseUrl = url.replace(/\/+$/, '')
-  const spawnChannels = parseList(env.SPAWN_CHANNELS)
+  const spawnChannelList = parseList(env.SPAWN_CHANNELS)
+  // "*" is the explicit server-wide opt-in; an empty list already means all
+  // channels the bot can see.
+  const spawnChannels = spawnChannelList.includes('*') ? [] : spawnChannelList
   const adminUserIds = new Set(parseList(env.ADMIN_USER_IDS))
+  const spawnMode = parseChoice(env.SPAWN_MODE, ['ambient', 'gamezone', 'both'], 'both', 'SPAWN_MODE')
+  const gameZoneMaxActiveSpawns = Math.trunc(
+    parsePositiveNumber(env.GAME_MAX_ACTIVE_SPAWNS, 1, 'GAME_MAX_ACTIVE_SPAWNS'),
+  )
+  if (gameZoneMaxActiveSpawns !== 1) {
+    throw new Error('GAME_MAX_ACTIVE_SPAWNS must be 1 in the current schema')
+  }
+  const game = createGameConfig(env)
 
   return {
     token,
@@ -200,7 +251,26 @@ export function loadConfig(env = process.env) {
     dbPath: env.DB_PATH?.trim() || './data/harmony-bot.db',
     backupDir: env.BACKUP_DIR?.trim() || './data/backups',
     spawnChannels,
+    spawnMode,
+    serverId: env.HARMONY_SERVER_ID?.trim() || null,
+    gameZone: {
+      serverId: env.HARMONY_SERVER_ID?.trim() || null,
+      categoryId: env.GAME_CATEGORY_ID?.trim() || null,
+      channelIds: parseList(env.GAME_CHANNEL_IDS),
+      rotation: parseChoice(env.GAME_ROTATION, ['round-robin', 'random'], 'round-robin', 'GAME_ROTATION'),
+      maxActiveSpawns: gameZoneMaxActiveSpawns,
+      requireActivity: parseBoolean(env.GAME_REQUIRE_ACTIVITY, false, 'GAME_REQUIRE_ACTIVITY'),
+      spawnMinMs: game.gameZoneSpawnMinMs,
+      spawnMaxMs: game.gameZoneSpawnMaxMs,
+    },
     adminUserIds,
-    game: createGameConfig(env),
+    pokedexAssetBaseUrl: env.POKEDEX_ASSET_BASE_URL?.trim() || DEFAULT_POKEDEX_ASSET_BASE_URL,
+    emojiNames: Object.fromEntries(
+      Object.keys(BALLS).map((id) => [
+        id,
+        env[`${id.toUpperCase()}_EMOJI_NAME`]?.trim() || id,
+      ]),
+    ),
+    game,
   }
 }

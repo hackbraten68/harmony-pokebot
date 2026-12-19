@@ -225,3 +225,48 @@ test('formats public catch results', () => {
   assert.match(formatCatchResult({ status: 'miss', species: { name: 'pikachu' }, throwNumber: 1, maxThrows: 3 }), /Throws left: 2/)
   assert.equal(formatCatchResult({ status: 'duplicate' }), null)
 })
+
+test('awards each Pokédex milestone once inside the catch transaction', () => {
+  const database = openDatabase()
+  try {
+    const now = () => new Date(START)
+    const config = {
+      game: {
+        ...createGameConfig({}),
+        milestones: [{ count: 2, coins: 500, items: { greatball: 1 } }],
+      },
+    }
+    const playerStore = createPlayerStore(database, { now })
+    playerStore.registerPlayer({ id: 'user-1', username: 'sam' })
+    database.raw
+      .prepare('INSERT INTO dex (user_id, species_id, caught, shiny, first_at) VALUES (?, ?, 1, 0, ?)')
+      .run('user-1', 1, new Date(START).toISOString())
+    const spawnStore = createSpawnStore(database)
+    const spawn = (id = 'spawn-1') => spawnStore.createSpawn({
+      id,
+      channelId: 'channel-1',
+      speciesId: 25,
+      rarity: 'common',
+      shiny: false,
+      spawnedAt: now(),
+      expiresAt: new Date(START + 120_000),
+    }, 10)
+    spawn()
+    const service = createCatchService({ database, config, playerStore, now, random: () => 0.5 })
+
+    const result = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
+    assert.equal(result.status, 'caught')
+    assert.equal(result.dexCount, 2)
+    assert.deepEqual(result.milestones, [{ count: 2, coins: 500, items: { greatball: 1 } }])
+    assert.equal(playerStore.getBalance('user-1').coins, 775)
+    assert.equal(playerStore.getItemCount('user-1', 'greatball'), 1)
+    assert.match(formatCatchResult(result), /Milestone 2 species! \+500 coins, 1× greatball/)
+
+    spawn('spawn-2')
+    const second = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm2' })
+    assert.deepEqual(second.milestones, [])
+    assert.equal(playerStore.getBalance('user-1').coins, 800)
+  } finally {
+    database.close()
+  }
+})

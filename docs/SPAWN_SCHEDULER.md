@@ -17,8 +17,14 @@ rewards live in `src/catch-service.mjs` and the `/catch` command.
   minutes. Bot and system messages, the bot's own messages, and threads do not
   refresh activity.
 - `SPAWN_CHANNELS` optionally limits eligible channels to a comma-separated
-  list of channel IDs. When it is empty, the scheduler uses eligible text
-  channels observed by the bot.
+  list of channel IDs. Set it to `*` (or leave it empty) for server-wide
+  spawns in every text channel the bot can see.
+- Server-wide access is granted in Harmony, not here: a bot holds no roles, so
+  its installation (permission flags plus an optional channel list) and
+  `@everyone` decide what it can see. Under **Server settings → Advanced
+  settings → Server bots → Channels**, either clear the channel list
+  ("Channels @everyone can view") or list every channel. Chat coins already
+  count in every channel the bot can see, independent of `SPAWN_CHANNELS`.
 - If no channel is eligible at a timer tick, the scheduler waits for a new
   randomized interval. It does not queue or replay missed spawns.
 
@@ -48,6 +54,8 @@ rewards live in `src/catch-service.mjs` and the `/catch` command.
 - Harmony has no width or height option for message images: a `file` part is
   shown at the image's natural size. The official artwork is large; the catalog
   also stores a 96×96 sprite fallback if a smaller spawn image is preferred.
+  The *Pokédex* uses separate checked-in 114×104 face sprites from
+  `assets/pokedex/`; see [`POKEDEX.md`](POKEDEX.md).
 
 The local species catalog is the only runtime source of Pokémon metadata. The
 scheduler makes no PokéAPI calls. Image URL availability and redistribution

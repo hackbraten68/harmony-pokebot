@@ -109,6 +109,101 @@ test('returns balance and collection statistics for an enrolled player', async (
   })
 })
 
+test('purchases items atomically and idempotently without a negative balance', async () => {
+  await withStore(({ database, store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+
+    const first = store.purchaseItems({
+      userId: 'user-1', item: 'greatball', quantity: 2, unitPrice: 75, eventId: 'event-1',
+    })
+    assert.deepEqual(first, { purchased: true, cost: 150, coins: 50, inventory: 2 })
+    assert.equal(store.getBalance('user-1').coins, 50)
+
+    const duplicate = store.purchaseItems({
+      userId: 'user-1', item: 'greatball', quantity: 2, unitPrice: 75, eventId: 'event-1',
+    })
+    assert.equal(duplicate.purchased, false)
+    assert.equal(duplicate.duplicate, true)
+    assert.equal(store.getBalance('user-1').coins, 50)
+    assert.equal(store.getItemCount('user-1', 'greatball'), 2)
+
+    const tooExpensive = store.purchaseItems({
+      userId: 'user-1', item: 'ultraball', quantity: 1, unitPrice: 200, eventId: 'event-2',
+    })
+    assert.equal(tooExpensive.purchased, false)
+    assert.equal(tooExpensive.insufficientCoins, true)
+    assert.equal(store.getBalance('user-1').coins, 50)
+    assert.equal(store.getItemCount('user-1', 'ultraball'), 0)
+    assert.equal(
+      database.raw.prepare("SELECT COUNT(*) AS count FROM transactions WHERE reason = 'purchase'").get().count,
+      1,
+    )
+
+    assert.throws(
+      () => store.purchaseItems({ userId: 'user-1', item: 'pokeball', quantity: 1, unitPrice: 25 }),
+      /event ID/,
+    )
+  })
+})
+
+test('claims the daily reward once per cooldown and idempotently', () => {
+  const database = openDatabase()
+  let clock = new Date('2026-12-19T12:00:00.000Z')
+  try {
+    const store = createPlayerStore(database, { now: () => clock })
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+
+    const first = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-1' })
+    assert.deepEqual(first, { claimed: true, reward: 100, coins: 300 })
+
+    const duplicate = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-1' })
+    assert.equal(duplicate.claimed, false)
+    assert.equal(duplicate.duplicate, true)
+
+    const tooSoon = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-2' })
+    assert.equal(tooSoon.claimed, false)
+    assert.equal(tooSoon.waitMs, 86_400_000)
+    assert.equal(store.getBalance('user-1').coins, 300)
+
+    clock = new Date('2026-12-20T12:00:01.000Z')
+    const next = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-3' })
+    assert.equal(next.claimed, true)
+    assert.equal(store.getBalance('user-1').coins, 400)
+  } finally {
+    database.close()
+  }
+})
+
+test('awards chat coins with cooldown, UTC daily cap and idempotency', () => {
+  const database = openDatabase()
+  let clock = new Date('2026-12-19T08:00:00.000Z')
+  try {
+    const store = createPlayerStore(database, { now: () => clock })
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const award = (eventId, at) => {
+      clock = new Date(at)
+      return store.awardChatCoins({
+        userId: 'user-1', eventId, reward: 5, cooldownMs: 60_000, dailyCap: 15,
+      })
+    }
+
+    assert.equal(award('chat:1', '2026-12-19T08:00:00.000Z').awarded, true)
+    assert.equal(award('chat:2', '2026-12-19T08:00:30.000Z').cooldown, true)
+    assert.equal(award('chat:1', '2026-12-19T08:01:30.000Z').duplicate, true)
+    assert.equal(award('chat:3', '2026-12-19T08:02:00.000Z').awarded, true)
+    assert.equal(award('chat:4', '2026-12-19T08:04:00.000Z').awarded, true)
+    const capped = award('chat:5', '2026-12-19T08:06:00.000Z')
+    assert.equal(capped.capped, true)
+    assert.equal(store.getBalance('user-1').coins, 215)
+
+    // The cap resets on the next UTC day.
+    assert.equal(award('chat:6', '2026-12-20T00:00:00.000Z').awarded, true)
+    assert.equal(store.getBalance('user-1').coins, 220)
+  } finally {
+    database.close()
+  }
+})
+
 test('persists registration and inventory after reopening the database', async () => {
   await withTemporaryDatabase(async (dbPath) => {
     await withStore(({ store }) => {

@@ -208,6 +208,19 @@ test('forces a spawn in a specific channel and keeps one active spawn per channe
   })
 })
 
+test('spawns a forced species with its catalog rarity', async () => {
+  await withScheduler(async ({ scheduler, store, sendCalls }) => {
+    await scheduler.start()
+    const spawn = await scheduler.spawnNow('channel-3', 1)
+    assert.equal(spawn.species_id, 1)
+    assert.equal(spawn.rarity, 'common')
+    assert.match(String(sendCalls[0][1]), /Bulbasaur/i)
+
+    await assert.rejects(() => scheduler.spawnNow('channel-4', 999), /Unknown species ID 999/)
+    assert.equal(store.getActiveSpawns().length, 1)
+  })
+})
+
 test('uses only configured spawn channels when an allow-list is present', async () => {
   await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
     store.recordActivity('blocked-channel', clock.now())

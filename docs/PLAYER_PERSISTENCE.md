@@ -57,12 +57,16 @@ window while only the invoking member sees the result.
   an existing player was not granted them again.
 - `/bal` shows the coin balance and available Poké Balls.
 - `/stats` shows coins, Poké Balls, total caught instances, unique Pokédex
-  species, and shiny count. It reads from `pokemon_instances` and `dex`, which
-  remain empty until later gameplay work adds catching.
+  species, and shiny count from `pokemon_instances` and `dex`.
+- `/daily`, `/shop` and `/buy` record every balance change in `transactions`
+  with an idempotent event ID, so redelivered interactions never double-pay or
+  double-charge.
+- `/catch` closes the active spawn, inserts one `pokemon_instances` row, updates
+  `dex`, pays the reward and award milestones in one transaction. See
+  [`GAME_MECHANICS.md`](GAME_MECHANICS.md).
 
 Players must use `/start` before `/bal` or `/stats`. Spawn scheduling is
-implemented separately in [`SPAWN_SCHEDULER.md`](SPAWN_SCHEDULER.md); catching
-remains unimplemented.
+implemented separately in [`SPAWN_SCHEDULER.md`](SPAWN_SCHEDULER.md).
 
 ## Verification
 

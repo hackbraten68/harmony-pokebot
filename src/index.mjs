@@ -8,8 +8,9 @@ import { createShutdownHandler } from './shutdown.mjs'
 import { createSpawnStore } from './spawn-store.mjs'
 import { createSpawnScheduler } from './spawn-scheduler.mjs'
 import { createCatchService } from './catch-service.mjs'
-import { shouldTrackChannelActivity } from './channel-activity.mjs'
+import { qualifiesForChatCoins, shouldTrackChannelActivity } from './channel-activity.mjs'
 import { createCaughtPresentation } from './pokemon-catalog.mjs'
+import { createEmojiCatalog } from './emoji-catalog.mjs'
 
 const config = loadConfig()
 const api = createApi(config)
@@ -19,19 +20,29 @@ const playerStore = createPlayerStore(database, {
   startingItems: config.game.startingItems,
 })
 const spawnStore = createSpawnStore(database)
+const emojiCatalog = createEmojiCatalog({ api, names: config.emojiNames, log: console })
 const spawnScheduler = createSpawnScheduler({ store: spawnStore, api, config })
 const catchService = createCatchService({
   database,
   config,
   playerStore,
   // Update the original spawn message once the catch is committed. The
-  // artwork is dropped: the result text is enough.
+  // artwork is dropped: the result text is enough. The ball's custom emoji
+  // is optional; a missing image must never hold up the catch announcement.
   onCaught: ({ messageId, username, ball, species, shiny }) => {
     if (!messageId) return
-    const presentation = createCaughtPresentation(species, { shiny, username, ballName: ball.name })
-    if (!presentation) return
-    api
-      .editMessage(messageId, presentation.content)
+    emojiCatalog
+      .load()
+      .then(() => {
+        const presentation = createCaughtPresentation(species, {
+          shiny,
+          username,
+          ballName: ball.name,
+          emojiPart: emojiCatalog.part(ball.id),
+        })
+        if (!presentation) return
+        return api.editMessage(messageId, presentation.contentParts ?? presentation.content)
+      })
       .catch((err) => console.error('Failed to update the caught spawn message:', err.message))
   },
 })
@@ -89,6 +100,19 @@ const gateway = createGateway({
     if (shouldTrackChannelActivity(d, { botId, spawnChannels: config.spawnChannels })) {
       spawnScheduler.noteActivity(d.channel_id)
     }
+    if (qualifiesForChatCoins(d, { botId, minLength: config.game.chatCoinMinLength })) {
+      try {
+        playerStore.awardChatCoins({
+          userId: d.author.id,
+          eventId: `chat:${d.id}`,
+          reward: config.game.chatCoinReward,
+          cooldownMs: config.game.chatCoinCooldownMs,
+          dailyCap: config.game.chatCoinDailyCap,
+        })
+      } catch (err) {
+        console.error('Failed to award chat coins:', err.message)
+      }
+    }
   },
 })
 
@@ -101,7 +125,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 
 try {
-  spawnScheduler.start()
+  await spawnScheduler.start()
   gateway.start()
 } catch (error) {
   console.error('Bot startup failed:', error.message)
