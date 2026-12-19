@@ -11,6 +11,11 @@ const BALL_CHOICES = Object.freeze([
   Object.freeze({ name: 'Ultra Ball', value: 'ultraball' }),
 ])
 
+// Public animated sprite, used only to test whether Harmony animates GIFs in
+// an ephemeral interaction answer.
+export const TEST_ANIMATED_GIF_URL =
+  'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-v/black-white/animated/25.gif'
+
 export const SLASH_COMMANDS = Object.freeze([
   Object.freeze({
     name: 'start',
@@ -66,6 +71,12 @@ export const SLASH_COMMANDS = Object.freeze([
   Object.freeze({
     name: 'whoami',
     description: 'Show your Harmony user ID',
+    options: Object.freeze([]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
+    name: 'testgif',
+    description: 'Admin: test whether Harmony shows an animated GIF',
     options: Object.freeze([]),
     required_permissions: Object.freeze([]),
   }),
@@ -182,6 +193,14 @@ export function executeSlashCommand(
 
   if (commandName === 'whoami') {
     return `Your user ID is ${user.id}`
+  }
+
+  if (commandName === 'testgif') {
+    if (!config?.adminUserIds?.has(user.id)) return 'Only configured admins can run this test.'
+    return [
+      { type: 'text', text: 'GIF test – animated Pikachu sprite:' },
+      { type: 'file', url: TEST_ANIMATED_GIF_URL, fileType: 'image', altText: 'Animated Pikachu sprite' },
+    ]
   }
 
   if (commandName === 'help') {

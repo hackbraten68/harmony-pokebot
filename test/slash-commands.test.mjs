@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { openDatabase } from '../src/db.mjs'
 import { createPlayerStore } from '../src/player-store.mjs'
-import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS } from '../src/slash-commands.mjs'
+import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS, TEST_ANIMATED_GIF_URL } from '../src/slash-commands.mjs'
 
 function withStore(run) {
   const database = openDatabase()
@@ -26,7 +26,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats', 'catch', 'dex', 'spawn', 'whoami', 'help'],
+    ['start', 'bal', 'stats', 'catch', 'dex', 'spawn', 'whoami', 'testgif', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -141,6 +141,20 @@ test('/spawn is admin-only and /whoami reveals the caller ID', () => {
     assert.equal(executeSlashCommand(interaction('spawn', adminUser), dependencies), 'Spawn created.')
     assert.deepEqual(spawned, ['channel-1'])
     assert.match(executeSlashCommand(interaction('whoami', adminUser), dependencies), /admin-1/)
+  })
+})
+
+test('/testgif is admin-only and answers with an animated GIF file part', () => {
+  withStore(({ store }) => {
+    const dependencies = { playerStore: store, config: { adminUserIds: new Set(['admin-1']) } }
+    const adminUser = { id: 'admin-1', username: 'admin' }
+
+    assert.match(executeSlashCommand(interaction('testgif'), dependencies), /Only configured admins/)
+    const parts = executeSlashCommand(interaction('testgif', adminUser), dependencies)
+    assert.ok(Array.isArray(parts))
+    assert.equal(parts[1].type, 'file')
+    assert.equal(parts[1].url, TEST_ANIMATED_GIF_URL)
+    assert.equal(parts[1].fileType, 'image')
   })
 })
 
