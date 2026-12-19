@@ -322,7 +322,7 @@ meta(
 | `/daily` | Claim 24 h daily coin bonus |
 | `/shop` | List available balls and prices |
 | `/buy <ball> [count]` | Purchase balls |
-| `/dex [filter] [page]` | Pokédex progress, duplicates, shinies, mini sprites |
+| `/dex [filter] [detail]` | Pokédex progress, duplicates, shinies, mini sprites |
 
 ### Slash – public
 

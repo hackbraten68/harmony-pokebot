@@ -1,0 +1,440 @@
+{
+  "roles": [
+    {
+      "ref": "r1",
+      "name": "everyone",
+      "color": "#99AAB5",
+      "hoist": false,
+      "is_admin": false,
+      "position": 0,
+      "is_default": true,
+      "mentionable": true,
+      "permissions": "3343872258",
+      "unicode_emoji": null
+    },
+    {
+      "ref": "r2",
+      "name": "Admin",
+      "color": "#e74c3c",
+      "hoist": false,
+      "is_admin": true,
+      "position": 999,
+      "is_default": false,
+      "mentionable": true,
+      "permissions": "4294967295",
+      "unicode_emoji": null
+    }
+  ],
+  "format": "harmony.server-template",
+  "server": {
+    "name": "Pokébot: Kanto Adventures",
+    "rules": [
+      "Be Respectful",
+      "Play Fair",
+      "Keep Channels On Topic",
+      "No Spam",
+      "Respect Other Trainers",
+      "Follow Moderator Instructions",
+      "Have Fun!"
+    ],
+    "public": true,
+    "category": "gaming",
+    "description": "Catch Pokémon. Explore Kanto. Complete your Pokédex.",
+    "allow_cross_server_emojis": true
+  },
+  "automod": {
+    "rules": [
+      {
+        "name": "Block mention spam",
+        "config": {
+          "max_mentions": 20,
+          "window_seconds": 60,
+          "window_mentions": 50,
+          "block_everyone_without_permission": false
+        },
+        "actions": {
+          "alert": true,
+          "block": true,
+          "block_message": null,
+          "timeout_seconds": 0
+        },
+        "enabled": true,
+        "position": 0,
+        "rule_type": "mention_spam",
+        "exempt_roles": [],
+        "exempt_channels": []
+      },
+      {
+        "name": "Block message floods",
+        "config": {
+          "max_messages": 10,
+          "window_seconds": 10
+        },
+        "actions": {
+          "alert": true,
+          "block": true,
+          "block_message": null,
+          "timeout_seconds": 0
+        },
+        "enabled": true,
+        "position": 1,
+        "rule_type": "message_flood",
+        "exempt_roles": [],
+        "exempt_channels": []
+      },
+      {
+        "name": "Block cross-channel spam",
+        "config": {
+          "min_length": 10,
+          "max_channels": 2,
+          "window_seconds": 300
+        },
+        "actions": {
+          "alert": true,
+          "block": true,
+          "block_message": null,
+          "timeout_seconds": 0
+        },
+        "enabled": true,
+        "position": 2,
+        "rule_type": "duplicate_spam",
+        "exempt_roles": [],
+        "exempt_channels": []
+      },
+      {
+        "name": "Block invites to other servers",
+        "config": {},
+        "actions": {
+          "alert": true,
+          "block": true,
+          "block_message": null,
+          "timeout_seconds": 0
+        },
+        "enabled": false,
+        "position": 3,
+        "rule_type": "invites",
+        "exempt_roles": [],
+        "exempt_channels": []
+      },
+      {
+        "name": "Block slurs",
+        "config": {
+          "presets": [
+            "slurs"
+          ],
+          "allow_list": []
+        },
+        "actions": {
+          "alert": true,
+          "block": true,
+          "block_message": null,
+          "timeout_seconds": 0
+        },
+        "enabled": false,
+        "position": 4,
+        "rule_type": "keyword_preset",
+        "exempt_roles": [],
+        "exempt_channels": []
+      },
+      {
+        "name": "Restrict new members",
+        "config": {
+          "restrict_links": true,
+          "restrict_mentions": false,
+          "restrict_attachments": false,
+          "min_membership_minutes": 10,
+          "min_account_age_minutes": 1440
+        },
+        "actions": {
+          "alert": false,
+          "block": true,
+          "block_message": null,
+          "timeout_seconds": 0
+        },
+        "enabled": false,
+        "position": 5,
+        "rule_type": "new_member",
+        "exempt_roles": [],
+        "exempt_channels": []
+      }
+    ],
+    "enabled": true,
+    "exempt_bots": true,
+    "alert_channel": null,
+    "raid_settings": {
+      "action": "alert",
+      "enabled": true,
+      "join_threshold": 10,
+      "window_seconds": 60,
+      "slowmode_seconds": 30
+    }
+  },
+  "version": 1,
+  "welcome": {
+    "rules": [
+      {
+        "title": "Be Respectful",
+        "description": "Treat all trainers with kindness and respect."
+      },
+      {
+        "title": "Play Fair",
+        "description": "No exploits, automation, or attempts to manipulate game mechanics."
+      },
+      {
+        "title": "Keep Channels On Topic",
+        "description": "Use the appropriate channels for discussions and Pokémon activities."
+      },
+      {
+        "title": "No Spam",
+        "description": "Avoid flooding channels with unnecessary messages or commands."
+      },
+      {
+        "title": "Respect Other Trainers",
+        "description": "Friendly competition is encouraged. Harassment is not."
+      },
+      {
+        "title": "Follow Moderator Instructions",
+        "description": "Help us keep Kanto welcoming and enjoyable for everyone."
+      },
+      {
+        "title": "Have Fun!",
+        "description": "Explore, collect, and enjoy your Pokémon adventure!"
+      }
+    ],
+    "enabled": true,
+    "message": "Welcome to Kanto!\n\n👋 Welcome, Trainer!\n\nYour Pokémon adventure begins right here in Harmony!\n\n🐾 151 Pokémon are waiting to be discovered.\n🌿 Wild Pokémon appear throughout Kanto.\n🔴 Catch Pokémon using your Poké Balls.\n✨ Keep an eye out for extremely rare Shiny Pokémon.\n📖 Complete your personal Pokédex.\n🏆 Compete with other trainers on the leaderboards.\n\nReady to begin?\n\nType /start to register as a trainer!\n\nGood luck, and remember:\n\nGotta catch 'em all!",
+    "require_acceptance": true
+  },
+  "channels": [
+    {
+      "ref": "ch1",
+      "name": "📢-announcements",
+      "type": 0,
+      "order": 0,
+      "private": false,
+      "category": "c1",
+      "overrides": [],
+      "description": "Game updates, events, and important announcements.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch2",
+      "name": "📜-trainer-guide",
+      "type": 0,
+      "order": 0,
+      "private": false,
+      "category": "c2",
+      "overrides": [],
+      "description": "Everything you need to begin your Pokébot journey.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch3",
+      "name": "🎒-trainer-lounge",
+      "type": 0,
+      "order": 1,
+      "private": false,
+      "category": "c2",
+      "overrides": [],
+      "description": "Meet fellow trainers, ask questions, and share your adventures.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch4",
+      "name": "🏡-pallet-town",
+      "type": 0,
+      "order": 0,
+      "private": false,
+      "category": "c3",
+      "overrides": [],
+      "description": "Every Pokémon journey begins here.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch5",
+      "name": "🌲-viridian-forest",
+      "type": 0,
+      "order": 1,
+      "private": false,
+      "category": "c3",
+      "overrides": [],
+      "description": "Venture into the forest and discover wild Pokémon.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch6",
+      "name": "⛰️-mt-moon",
+      "type": 0,
+      "order": 2,
+      "private": false,
+      "category": "c3",
+      "overrides": [],
+      "description": "Explore mysterious caves and rocky paths.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch7",
+      "name": "👻-pokemon-tower",
+      "type": 0,
+      "order": 3,
+      "private": false,
+      "category": "c3",
+      "overrides": [],
+      "description": "Enter the mysterious tower of Lavender Town.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch8",
+      "name": "🌊-sea-routes",
+      "type": 0,
+      "order": 4,
+      "private": false,
+      "category": "c3",
+      "overrides": [],
+      "description": "Explore Kanto's oceans and coastal routes.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch9",
+      "name": "🦋-safari-zone",
+      "type": 0,
+      "order": 5,
+      "private": false,
+      "category": "c3",
+      "overrides": [],
+      "description": "Discover Pokémon in Kanto's famous Safari Zone.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch10",
+      "name": "🏅-indigo-plateau",
+      "type": 0,
+      "order": 0,
+      "private": false,
+      "category": "c4",
+      "overrides": [],
+      "description": "Compare rankings and celebrate top trainers.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch11",
+      "name": "✨-shiny-showcase",
+      "type": 0,
+      "order": 0,
+      "private": false,
+      "category": "c4",
+      "overrides": [],
+      "description": "Show off your rarest Shiny Pokémon.",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch12",
+      "name": "🏥 Pokémon Center",
+      "type": 1,
+      "order": 0,
+      "private": false,
+      "category": "c5",
+      "overrides": [],
+      "description": "Main voice lobby and casual conversations",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch13",
+      "name": "🔥 Campfire",
+      "type": 1,
+      "order": 0,
+      "private": false,
+      "category": "c5",
+      "overrides": [],
+      "description": "Relaxed conversations and hanging out",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch14",
+      "name": "🚢 S.S. Anne",
+      "type": 1,
+      "order": 0,
+      "private": false,
+      "category": "c5",
+      "overrides": [],
+      "description": "Group gaming and community activities",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch15",
+      "name": "⚔️ Battle Arena",
+      "type": 1,
+      "order": 0,
+      "private": false,
+      "category": "c5",
+      "overrides": [],
+      "description": "Competitive gaming and friendly challenges",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch16",
+      "name": "🔄 Trading Corner",
+      "type": 1,
+      "order": 0,
+      "private": false,
+      "category": "c5",
+      "overrides": [],
+      "description": "Private conversations and future Pokémon trading",
+      "slowmode_seconds": 0
+    },
+    {
+      "ref": "ch17",
+      "name": "🌙 Lavender Town",
+      "type": 1,
+      "order": 0,
+      "private": false,
+      "category": "c5",
+      "overrides": [],
+      "description": "Late-night conversations and chill sessions",
+      "slowmode_seconds": 0
+    }
+  ],
+  "settings": {
+    "default_role": null,
+    "system_channel": "ch3",
+    "newcomer_alerts": null,
+    "invite_permissions": {
+      "allowed_roles": [],
+      "max_expiration": 0,
+      "max_uses_limit": 0,
+      "who_can_create": "everyone",
+      "allow_temporary": true,
+      "default_expiration": 1440
+    },
+    "system_messages_enabled": true,
+    "default_message_notifications": "mentions"
+  },
+  "categories": [
+    {
+      "ref": "c1",
+      "name": "welcome",
+      "order": 0
+    },
+    {
+      "ref": "c2",
+      "name": "🧪 PROFESSOR OAK'S LAB",
+      "order": 1
+    },
+    {
+      "ref": "c3",
+      "name": "🗺️ KANTO MAP",
+      "order": 2
+    },
+    {
+      "ref": "c4",
+      "name": "🏆 TRAINER HALL",
+      "order": 3
+    },
+    {
+      "ref": "c5",
+      "name": "Voice Channels",
+      "order": 4
+    }
+  ],
+  "exported_at": "2026-12-19T21:12:25Z"
+}

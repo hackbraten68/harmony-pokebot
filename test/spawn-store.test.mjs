@@ -122,6 +122,69 @@ test('persists the anti-repeat history across database reopen', async () => {
   }
 })
 
+test('enforces one active game zone spawn and persists the rotation cursor', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'harmony-bot-gamezone-store-'))
+  const dbPath = path.join(directory, 'game.db')
+  const base = {
+    speciesId: 1,
+    rarity: 'common',
+    shiny: false,
+    spawnedAt: new Date('2026-01-01T00:00:00.000Z'),
+    expiresAt: new Date('2026-01-01T00:02:00.000Z'),
+  }
+  let database = openDatabase(dbPath)
+  try {
+    const store = createSpawnStore(database)
+    const first = store.createSpawn(
+      { ...base, id: 'gz-1', channelId: 'game-a', mode: 'gamezone' },
+      10,
+      { roundRobinNext: 'game-b' },
+    )
+    assert.equal(first.created, true)
+    assert.equal(store.getGameZoneCursor(), 'game-b')
+
+    const blocked = store.createSpawn(
+      { ...base, id: 'gz-2', channelId: 'game-b', mode: 'gamezone' },
+      10,
+      { roundRobinNext: 'game-a' },
+    )
+    assert.equal(blocked.created, false)
+    assert.equal(store.getActiveSpawnCount('gamezone'), 1)
+    assert.equal(store.getGameZoneCursor(), 'game-b', 'a blocked spawn must not advance the cursor')
+
+    // An ambient spawn in another channel is still allowed.
+    const ambient = store.createSpawn({ ...base, id: 'amb-1', channelId: 'chat-a' }, 10)
+    assert.equal(ambient.created, true)
+
+    database.close()
+    database = null
+    database = openDatabase(dbPath)
+    const reopened = createSpawnStore(database)
+
+    // The cap is enforced from persisted rows, not from memory.
+    const afterRestart = reopened.createSpawn(
+      { ...base, id: 'gz-3', channelId: 'game-b', mode: 'gamezone' },
+      10,
+      { roundRobinNext: 'game-a' },
+    )
+    assert.equal(afterRestart.created, false)
+    assert.equal(reopened.getGameZoneCursor(), 'game-b')
+
+    reopened.expireSpawn('gz-1')
+    const next = reopened.createSpawn(
+      { ...base, id: 'gz-3', channelId: 'game-b', mode: 'gamezone' },
+      10,
+      { roundRobinNext: 'game-a' },
+    )
+    assert.equal(next.created, true)
+    assert.equal(reopened.getGameZoneCursor(), 'game-a')
+    assert.equal(reopened.getActiveSpawnCount('gamezone'), 1)
+  } finally {
+    database?.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('expires overdue and unannounced active spawns during recovery', () => {
   withStore(({ store }) => {
     const expiredAt = new Date('2026-01-01T00:02:00.000Z')

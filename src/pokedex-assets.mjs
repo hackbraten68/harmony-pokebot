@@ -1,6 +1,7 @@
 // Local Pokédex sprite assets are served from the repo through a public raw
 // URL. Gameplay never reads them from disk; only the URL is sent to Harmony.
-export const POKEDEX_PAGE_SIZE = 12
+// One detail message shows this many sprites at most; narrow the filter for more.
+export const POKEDEX_DETAIL_LIMIT = 20
 export const DEFAULT_POKEDEX_ASSET_BASE_URL =
   'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/pokedex'
 
@@ -19,5 +20,20 @@ export function createPokedexAssets({ baseUrl = DEFAULT_POKEDEX_ASSET_BASE_URL }
     return `${base}/unknown.png`
   }
 
-  return { spriteUrl, placeholderUrl }
+  // Optional face attachment for spawn result messages. Missing assets never
+  // break a message: the caller simply gets null and keeps the text only.
+  function spritePart(species, { shiny = false } = {}) {
+    const url = spriteUrl(species)
+    if (!url) return null
+    const name = typeof species.name === 'string' && species.name ? species.name : 'pokémon'
+    const displayName = name.charAt(0).toUpperCase() + name.slice(1)
+    return {
+      type: 'file',
+      url,
+      fileType: 'image',
+      altText: `${shiny ? 'Shiny ' : ''}${displayName}`,
+    }
+  }
+
+  return { spriteUrl, placeholderUrl, spritePart }
 }

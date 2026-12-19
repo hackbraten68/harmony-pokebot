@@ -11,6 +11,7 @@ import { createCatchService } from './catch-service.mjs'
 import { qualifiesForChatCoins, shouldTrackChannelActivity } from './channel-activity.mjs'
 import { createCaughtPresentation } from './pokemon-catalog.mjs'
 import { createEmojiCatalog } from './emoji-catalog.mjs'
+import { createPokedexAssets } from './pokedex-assets.mjs'
 
 const config = loadConfig()
 const api = createApi(config)
@@ -21,6 +22,7 @@ const playerStore = createPlayerStore(database, {
 })
 const spawnStore = createSpawnStore(database)
 const emojiCatalog = createEmojiCatalog({ api, names: config.emojiNames, log: console })
+const pokedexAssets = createPokedexAssets({ baseUrl: config.pokedexAssetBaseUrl })
 const spawnScheduler = createSpawnScheduler({ store: spawnStore, api, config })
 const catchService = createCatchService({
   database,
@@ -39,6 +41,7 @@ const catchService = createCatchService({
           username,
           ballName: ball.name,
           emojiPart: emojiCatalog.part(ball.id),
+          spritePart: pokedexAssets.spritePart(species, { shiny }),
         })
         if (!presentation) return
         return api.editMessage(messageId, presentation.contentParts ?? presentation.content)

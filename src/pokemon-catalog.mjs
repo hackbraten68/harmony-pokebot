@@ -176,8 +176,12 @@ export function createSpawnPresentation(
 
 // Keeps the spawn story in place and replaces the timer/hint with the outcome.
 // With a resolved custom emoji we emit message parts so Harmony renders the ball
-// image; without one the text form keeps the old unicode fallback.
-export function createCaughtPresentation(species, { shiny = false, username, ballName, emojiPart = null } = {}) {
+// image; without one the text form keeps the old unicode fallback. A mini face
+// sprite is appended as its own file part when the caller supplies one.
+export function createCaughtPresentation(
+  species,
+  { shiny = false, username, ballName, emojiPart = null, spritePart = null } = {},
+) {
   if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
   const header = spawnHeaderLines(species, shiny)
   const presentation = {
@@ -185,24 +189,29 @@ export function createCaughtPresentation(species, { shiny = false, username, bal
     artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
     content: [...header, '', `✅ Caught by ${username}!`, `🔴 ${ballName}`].join('\n'),
   }
-  if (!emojiPart?.emoji?.id || !emojiPart?.emoji?.url) return presentation
-  return {
-    ...presentation,
-    contentParts: [
+  const parts = []
+  if (emojiPart?.emoji?.id && emojiPart?.emoji?.url) {
+    parts.push(
       { type: 'text', text: [...header, '', `✅ Caught by ${username}!`, ''].join('\n') },
       { type: 'emoji', emoji: emojiPart.emoji },
       { type: 'text', text: ` **${ballName}**` },
-    ],
+    )
+  } else if (spritePart) {
+    parts.push({ type: 'text', text: presentation.content })
   }
+  if (spritePart) parts.push(spritePart)
+  return parts.length > 0 ? { ...presentation, contentParts: parts } : presentation
 }
 
+// A flee ends the encounter, so the message collapses to a single line
+// instead of repeating the spawn story.
 export function createFledPresentation(species, { shiny = false } = {}) {
   if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
   const name = pokemonDisplayName(species)
   return {
     isShiny: Boolean(shiny),
     artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
-    content: [...spawnHeaderLines(species, shiny), '', `💨 ${name} fled!`].join('\n'),
+    content: `💨 ${name} fled!`,
   }
 }
 

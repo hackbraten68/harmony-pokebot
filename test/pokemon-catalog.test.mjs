@@ -93,8 +93,31 @@ test('builds caught and fled presentations that keep the spawn story', () => {
   assert.equal(caught.artworkUrl, species.artwork.normal)
 
   const fled = createFledPresentation(species)
-  assert.match(fled.content, /🌿 A wild Pikachu appeared!/)
-  assert.match(fled.content, /💨 Pikachu fled!/)
+  assert.equal(fled.content, '💨 Pikachu fled!')
+})
+
+test('appends a mini face part to caught and fled messages when supplied', () => {
+  const species = getPokemonById(25)
+  const spritePart = {
+    type: 'file',
+    url: 'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/pokedex/025_pikachu.png',
+    fileType: 'image',
+    altText: 'Pikachu',
+  }
+
+  const caught = createCaughtPresentation(species, {
+    username: 'sam',
+    ballName: 'Poké Ball',
+    spritePart,
+  })
+  assert.deepEqual(caught.contentParts, [
+    { type: 'text', text: caught.content },
+    spritePart,
+  ])
+
+  const fled = createFledPresentation(species)
+  assert.equal(fled.contentParts, undefined)
+  assert.equal(fled.content, '💨 Pikachu fled!')
 })
 
 test('caught presentation uses a custom ball emoji part when one is supplied', () => {

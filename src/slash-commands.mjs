@@ -5,7 +5,7 @@ import { formatCatchResult } from './catch-service.mjs'
 import { BALLS, DEFAULT_CATCH_ANIMATION_URLS, resolveBall } from './config.mjs'
 import { getPokemonById, POKEMON_SPECIES } from './pokemon.mjs'
 import { pokemonDisplayName } from './pokemon-catalog.mjs'
-import { createPokedexAssets, POKEDEX_PAGE_SIZE } from './pokedex-assets.mjs'
+import { createPokedexAssets, POKEDEX_DETAIL_LIMIT } from './pokedex-assets.mjs'
 
 const BALL_CHOICES = Object.freeze([
   Object.freeze({ name: 'Poké Ball', value: 'pokeball' }),
@@ -89,15 +89,9 @@ export const SLASH_COMMANDS = Object.freeze([
         required: false,
       }),
       Object.freeze({
-        type: 4,
-        name: 'page',
-        description: 'Sprite page (12 species per page, implies detail)',
-        required: false,
-      }),
-      Object.freeze({
         type: 5,
         name: 'detail',
-        description: 'Show sprite pages instead of the 151 overview',
+        description: 'Show sprites instead of the 151 overview',
         required: false,
       }),
     ]),
@@ -285,11 +279,7 @@ export function executeSlashCommand(
     const bySpeciesId = new Map(rows.map((row) => [row.species_id, row]))
     const filterRaw = optionValue(interaction, 'filter')
     const filter = typeof filterRaw === 'string' ? filterRaw.trim().toLowerCase() : ''
-    const requestedPage = Number(optionValue(interaction, 'page'))
-    const wantsDetail =
-      optionFlag(interaction, 'detail') ||
-      filter !== '' ||
-      (Number.isInteger(requestedPage) && requestedPage > 0)
+    const wantsDetail = optionFlag(interaction, 'detail') || filter !== ''
 
     if (!wantsDetail) {
       const caught = POKEMON_SPECIES.filter((species) => bySpeciesId.has(species.id))
@@ -333,18 +323,20 @@ export function executeSlashCommand(
         String(species.id).padStart(3, '0') === filter ||
         species.name.includes(filter)
       ))
+    } else {
+      // Detail without a filter: only the player's caught species.
+      speciesList = speciesList.filter((species) => bySpeciesId.has(species.id))
     }
     if (speciesList.length === 0) return `No Pokédex entries match "${filterRaw}".`
 
-    const totalPages = Math.max(1, Math.ceil(speciesList.length / POKEDEX_PAGE_SIZE))
-    const page = Number.isInteger(requestedPage) && requestedPage > 0
-      ? Math.min(requestedPage, totalPages)
-      : 1
-    const visible = speciesList.slice((page - 1) * POKEDEX_PAGE_SIZE, page * POKEDEX_PAGE_SIZE)
+    const visible = speciesList.slice(0, POKEDEX_DETAIL_LIMIT)
     const assets = createPokedexAssets({ baseUrl: config?.pokedexAssetBaseUrl })
 
-    const header = [`📖 Pokédex: ${rows.length}/151 species`, `Seite ${page}/${totalPages}`]
-    if (filter) header.push(`Filter: ${filter}`)
+    const header = [`📖 Pokédex: ${rows.length}/151 species`]
+    header.push(filter ? `Filter: ${filter}` : 'Caught only')
+    if (speciesList.length > visible.length) {
+      header.push(`${visible.length}/${speciesList.length} shown`)
+    }
     const parts = [{ type: 'text', text: `${header.join(' · ')}\n\n` }]
     for (const species of visible) {
       const entry = bySpeciesId.get(species.id)
@@ -359,9 +351,11 @@ export function executeSlashCommand(
         altText: entry ? name : 'Not caught yet',
       })
     }
-    if (page < totalPages) {
-      const suffix = filter ? ` filter:${filter}` : ''
-      parts.push({ type: 'text', text: `\nWeiter: /dex page:${page + 1}${suffix}` })
+    if (speciesList.length > visible.length) {
+      parts.push({
+        type: 'text',
+        text: `\n${speciesList.length - visible.length} more – narrow it with /dex filter:<name|number|shiny>`,
+      })
     }
     return parts
   }
@@ -438,7 +432,7 @@ export function executeSlashCommand(
       '/shop – ball prices',
       '/buy <ball> [count] – buy Poké Balls',
       '/daily – claim your daily coin bonus',
-      '/dex [filter] [page] [detail] – 151 overview, sprite pages, duplicates and shinies',
+      '/dex [filter] [detail] – 151 overview or filtered sprite list, duplicates and shinies',
       '/catch [ball] – throw at the active spawn',
       '/top [coins|dex|shinies] – server leaderboard',
       '/whoami – your Harmony user ID',

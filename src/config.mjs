@@ -140,10 +140,10 @@ export function createGameConfig(env = {}) {
   if (spawnMaxMinutes < spawnMinMinutes) {
     throw new Error('SPAWN_MAX_MINUTES must be >= SPAWN_MIN_MINUTES')
   }
-  const gameZoneSpawnMinMinutes = parsePositiveNumber(env.GAME_SPAWN_MIN_MINUTES, 10, 'GAME_SPAWN_MIN_MINUTES')
+  const gameZoneSpawnMinMinutes = parsePositiveNumber(env.GAME_SPAWN_MIN_MINUTES, 5, 'GAME_SPAWN_MIN_MINUTES')
   const gameZoneSpawnMaxMinutes = parsePositiveNumber(
     env.GAME_SPAWN_MAX_MINUTES,
-    Math.max(15, gameZoneSpawnMinMinutes),
+    Math.max(8, gameZoneSpawnMinMinutes),
     'GAME_SPAWN_MAX_MINUTES',
   )
   if (gameZoneSpawnMaxMinutes < gameZoneSpawnMinMinutes) {

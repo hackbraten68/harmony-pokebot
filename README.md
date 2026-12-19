@@ -52,6 +52,11 @@ also provides `/bal`, `/stats`, `/shop`, `/buy`, `/daily`, `/dex`, `/catch`,
 spawn message directly. Harmony only supports ephemeral replies on
 interaction callbacks, so the bot has no `!` prefix commands.
 
+Server admins can start from
+[`pokebot-kanto-adventures.harmony-template.json`](pokebot-kanto-adventures.harmony-template.json)
+and follow [`docs/SERVER_TEMPLATE.md`](docs/SERVER_TEMPLATE.md) for the Kanto
+category/channel layout, the game zone configuration and an import checklist.
+
 ## Running in Docker (e.g. on a Raspberry Pi)
 
 The bot only makes outgoing connections to the Harmony bot gateway, so the
@@ -106,7 +111,9 @@ harmony-bot/
 │   ├── PLAYER_GUIDE.md   # quickstart and command reference for players
 │   ├── GAME_MECHANICS.md # implemented rules and balancing tables
 │   ├── POKEDEX.md        # sprite assets, layout and filters
+│   ├── SERVER_TEMPLATE.md # Kanto server template for admins
 │   └── ...               # concept, catalog, spawn, catch and test details
+├── pokebot-kanto-adventures.harmony-template.json # importable Harmony server
 ├── package.json        # type: module, Node >=22, start/dev/test/db:backup
 ├── scripts/
 │   ├── backup-database.mjs # manual online SQLite backup
@@ -123,7 +130,7 @@ harmony-bot/
 │   ├── spawn-scheduler.mjs # timers, announcement, recovery and expiry
 │   ├── channel-activity.mjs # filters human text-channel messages
 │   ├── emoji-catalog.mjs # resolves configured ball emojis through GET /emojis
-│   ├── pokedex-assets.mjs # sprite URL mapping and page size
+│   ├── pokedex-assets.mjs # sprite URL mapping and detail limit
 │   ├── slash-commands.mjs # all player, game and admin commands
 │   ├── gateway.mjs      # WebSocket identify, heartbeat and reconnect
 │   └── data/            # checked-in Gen 1 catalog JSON
@@ -163,7 +170,7 @@ spawn announcements, their public catch/flee edits and `/top`.
 | `/stats` | private | Catches, unique species and shinies |
 | `/shop`, `/buy <ball> [count]` | private | Prices and buying 1–100 balls |
 | `/daily` | private | 100 coins once per 24 h |
-| `/dex [filter] [page]` | private | 12 species per page with mini sprites |
+| `/dex [filter] [detail]` | private | 151 overview or filtered sprite list |
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
 | `/top [coins\|dex\|shinies]` | public | Server leaderboard |
 | `/whoami` | private | Show your Harmony user ID |
@@ -176,7 +183,11 @@ The most useful overrides for a live server:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `SPAWN_MIN_MINUTES` / `SPAWN_MAX_MINUTES` | `20` / `40` | Randomized interval between spawn attempts |
+| `SPAWN_MODE` | `both` | `ambient`, `gamezone` or `both` |
+| `SPAWN_MIN_MINUTES` / `SPAWN_MAX_MINUTES` | `20` / `40` | Randomized interval between ambient spawn attempts |
+| `GAME_SPAWN_MIN_MINUTES` / `GAME_SPAWN_MAX_MINUTES` | `5` / `8` | Game zone interval (weekend test: `3` / `5`) |
+| `GAME_CHANNEL_IDS` | empty | Explicit game zone channels; wins over `GAME_CATEGORY_ID` |
+| `GAME_CATEGORY_ID` + `HARMONY_SERVER_ID` | empty | Resolve game zone text channels from a category |
 | `QUICK_SPAWN_MIN_MINUTES` / `QUICK_SPAWN_MAX_MINUTES` | `5` / `10` | One shortened attempt after inactivity; `0` disables it |
 | `SPAWN_WINDOW_SECONDS` | `120` | Catch window before the Pokémon flees |
 | `SPAWN_CHANNELS` | empty (all visible text channels) | Optional channel-ID allow-list; `*` also means all |
@@ -255,11 +266,13 @@ shows the server leaderboard. All catch rewards and prices are documented in
 
 ## Pokédex
 
-`/dex [filter] [page]` is private and lists 12 National Dex species per page.
-Caught species get their checked-in mini sprite (`assets/pokedex/`), uncaught
-species get a translucent black placeholder, and shinies are marked with `✨`.
-The filter accepts `shiny`, a name or a Dex number. Everything needed to host
-the sprites is a checked-in repo path; the bot only sends URLs to Harmony.
+`/dex` is private and shows all 151 species at once as a compact status grid
+(`●` caught, `✦` shiny, `·` missing), followed by your caught species with
+counts. `/dex detail` (or any filter) switches to a sprite list: caught species
+only by default, or the matching entries for `filter:shiny`, a name or a Dex
+number. It is capped at 20 sprites per answer with a hint to narrow the filter.
+Everything needed to host the sprites is a checked-in repo path; the bot only
+sends URLs to Harmony.
 
 See [`docs/POKEDEX.md`](docs/POKEDEX.md).
 

@@ -52,7 +52,7 @@ ball milestones.
 | `/shop` | Ball prices |
 | `/buy <ball> [count]` | Buy balls |
 | `/daily` | Claim the daily bonus |
-| `/dex [filter] [page]` | Private Pokédex with sprites |
+| `/dex [filter] [detail]` | Private Pokédex: overview or sprite list |
 | `/catch [ball]` | Throw at the active spawn |
 | `/top [coins\|dex\|shinies]` | Public leaderboard |
 | `/whoami` | Show your user ID |
@@ -61,11 +61,11 @@ Admin-only: `/spawn [species]` forces a spawn by name or National Dex number.
 
 ## Pokédex
 
-`/dex` shows 12 species per page in Dex order. Caught species display a small
-face sprite, their catch count and `✨` if you have a shiny. Uncaught species
-show a translucent black placeholder. Use `/dex page:2` for the next page,
-`/dex filter:shiny` for shinies, or filter by name (`/dex filter:pikachu`) or
-number (`/dex filter:25`). `/dex` is always private.
+`/dex` shows all 151 species at once as a compact grid: `●` caught, `✦` shiny,
+`·` missing – followed by your caught species with counts. `/dex detail` shows
+the caught species as small face sprites, and `/dex filter:shiny`,
+`/dex filter:pikachu` or `/dex filter:25` narrows it to matching sprites (at
+most 20 per answer). `/dex` is always private.
 
 ## FAQ
 

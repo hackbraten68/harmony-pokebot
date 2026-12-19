@@ -33,6 +33,22 @@ test('configures a shortened first spawn after inactivity and allows disabling i
   )
 })
 
+test('configures the game zone spawn interval separately from ambient spawns', () => {
+  const defaults = createGameConfig({})
+  assert.equal(defaults.gameZoneSpawnMinMs, 5 * 60_000)
+  assert.equal(defaults.gameZoneSpawnMaxMs, 8 * 60_000)
+
+  const weekend = createGameConfig({ GAME_SPAWN_MIN_MINUTES: '3', GAME_SPAWN_MAX_MINUTES: '5' })
+  assert.equal(weekend.gameZoneSpawnMinMs, 3 * 60_000)
+  assert.equal(weekend.gameZoneSpawnMaxMs, 5 * 60_000)
+  assert.equal(weekend.spawnMinMs, 20 * 60_000, 'ambient timing is unaffected')
+
+  assert.throws(
+    () => createGameConfig({ GAME_SPAWN_MIN_MINUTES: '9', GAME_SPAWN_MAX_MINUTES: '8' }),
+    /GAME_SPAWN_MAX_MINUTES/,
+  )
+})
+
 test('rejects invalid spawn interval order and impossible anti-repeat history', () => {
   assert.throws(() => createGameConfig({ SPAWN_MIN_MINUTES: '45', SPAWN_MAX_MINUTES: '40' }), /SPAWN_MAX_MINUTES/)
   assert.throws(() => createGameConfig({ ANTI_REPEAT_HISTORY: '0' }), /ANTI_REPEAT_HISTORY/)

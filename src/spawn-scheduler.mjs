@@ -305,37 +305,40 @@ export function createSpawnScheduler({
   }
 
   async function resolveGameZoneChannels() {
-    const resolved = []
-    const categoryId = gameZoneConfig.categoryId
-    if (categoryId) {
-      if (!gameZoneConfig.serverId) {
-        throw new Error('GAME_CATEGORY_ID requires HARMONY_SERVER_ID')
-      }
-      if (typeof api.listCategories !== 'function' || typeof api.listChannels !== 'function') {
-        throw new Error('Harmony category/channel REST helpers are unavailable')
-      }
-      const categories = await api.listCategories(gameZoneConfig.serverId)
-      if (!Array.isArray(categories) || !categories.some((category) => category?.id === categoryId)) {
-        throw new Error(`Game category ${categoryId} was not found`)
-      }
-      const channels = await api.listChannels(gameZoneConfig.serverId)
-      if (!Array.isArray(channels)) throw new Error('Harmony returned no channel list')
-      for (const channel of channels) {
-        if (Number(channel?.type) !== 0) continue
-        if ((channel.category_id ?? channel.parent_id) !== categoryId) continue
-        const id = asChannelId(channel.id, 'game zone channel ID')
-        if (!resolved.includes(id)) resolved.push(id)
-      }
-    }
-
     if (!Array.isArray(gameZoneConfig.channelIds)) {
       throw new TypeError('game zone channelIds must be an array')
     }
+
+    // Explicit channel IDs win: no category lookup happens when they are set.
+    const explicit = []
     for (const rawId of gameZoneConfig.channelIds) {
       const id = asChannelId(rawId, 'game zone channel ID')
+      if (!explicit.includes(id)) explicit.push(id)
+    }
+    if (explicit.length > 0) return explicit
+
+    const categoryId = gameZoneConfig.categoryId
+    if (!categoryId) throw new Error('Game zone needs GAME_CHANNEL_IDS or GAME_CATEGORY_ID')
+    if (!gameZoneConfig.serverId) {
+      throw new Error('GAME_CATEGORY_ID requires HARMONY_SERVER_ID')
+    }
+    if (typeof api.listCategories !== 'function' || typeof api.listChannels !== 'function') {
+      throw new Error('Harmony category/channel REST helpers are unavailable')
+    }
+    const categories = await api.listCategories(gameZoneConfig.serverId)
+    if (!Array.isArray(categories) || !categories.some((category) => category?.id === categoryId)) {
+      throw new Error(`Game category ${categoryId} was not found`)
+    }
+    const channels = await api.listChannels(gameZoneConfig.serverId)
+    if (!Array.isArray(channels)) throw new Error('Harmony returned no channel list')
+    const resolved = []
+    for (const channel of channels) {
+      if (Number(channel?.type) !== 0) continue
+      if ((channel.category_id ?? channel.parent_id) !== categoryId) continue
+      const id = asChannelId(channel.id, 'game zone channel ID')
       if (!resolved.includes(id)) resolved.push(id)
     }
-    if (resolved.length === 0) throw new Error('Game zone has no eligible text channels')
+    if (resolved.length === 0) throw new Error(`Game category ${categoryId} has no eligible text channels`)
     return resolved
   }
 
@@ -367,14 +370,19 @@ export function createSpawnScheduler({
       for (const spawn of store.getActiveSpawns()) expireAt(spawn)
       if (wantsAmbient) scheduleNextSpawn('ambient')
       if (wantsGameZone) {
-        try {
-          gameZoneChannels = await resolveGameZoneChannels()
-          gameZoneEnabled = true
-          scheduleNextSpawn('gamezone')
-        } catch (error) {
-          gameZoneEnabled = false
-          gameZoneChannels = []
-          log.error(`Game zone disabled: ${error.message}`)
+        const configured = gameZoneConfig.channelIds.length > 0 || Boolean(gameZoneConfig.categoryId)
+        if (!configured) {
+          log.warn('Game zone is enabled but GAME_CHANNEL_IDS and GAME_CATEGORY_ID are unset; skipping')
+        } else {
+          try {
+            gameZoneChannels = await resolveGameZoneChannels()
+            gameZoneEnabled = true
+            scheduleNextSpawn('gamezone')
+          } catch (error) {
+            gameZoneEnabled = false
+            gameZoneChannels = []
+            log.error(`Game zone disabled: ${error.message}`)
+          }
         }
       }
       return true

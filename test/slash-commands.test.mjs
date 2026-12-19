@@ -130,7 +130,7 @@ test('/daily pays the configured reward once and reports the remaining cooldown'
   })
 })
 
-test('/dex shows a compact 151 grid and sprite pages on demand', () => {
+test('/dex shows a compact 151 grid and filtered sprite lists', () => {
   const textOf = (content) => Array.isArray(content)
     ? content.filter((part) => part.type === 'text').map((part) => part.text).join('')
     : content
@@ -167,15 +167,11 @@ test('/dex shows a compact 151 grid and sprite pages on demand', () => {
       interaction('dex', undefined, [{ name: 'detail', type: 5, value: 'true' }]),
       dependencies,
     )
-    assert.match(textOf(detail), /Seite 1\/13/)
+    assert.match(textOf(detail), /Caught only/)
     assert.match(textOf(detail), /#001 Bulbasaur ×1/)
-    assert.equal(filesOf(detail).length, 12)
-    assert.equal(filesOf(detail).filter((part) => part.url.endsWith('unknown.png')).length, 11)
-    assert.ok(filesOf(detail).some((part) => part.url.endsWith('001_bulbasaur.png')))
-
-    const page3 = executeSlashCommand(interaction('dex', undefined, [{ name: 'page', type: 4, value: 3 }]), dependencies)
-    assert.match(textOf(page3), /#025 Pikachu ×2 ✨/)
-    assert.ok(filesOf(page3).some((part) => part.url.endsWith('025_pikachu.png')))
+    assert.match(textOf(detail), /#025 Pikachu ×2 ✨/)
+    assert.equal(filesOf(detail).length, 2)
+    assert.ok(filesOf(detail).every((part) => !part.url.endsWith('unknown.png')))
 
     const shiny = executeSlashCommand(interaction('dex', undefined, [{ name: 'filter', type: 3, value: 'shiny' }]), dependencies)
     assert.match(textOf(shiny), /Pikachu/)
@@ -195,6 +191,26 @@ test('/dex shows a compact 151 grid and sprite pages on demand', () => {
       executeSlashCommand(interaction('dex', undefined, [{ name: 'filter', type: 3, value: 'notreal' }]), dependencies),
       /No Pokédex entries match/,
     )
+  })
+})
+
+test('/dex detail caps the sprite list and points to filters', () => {
+  withStore(({ store, database }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const at = new Date().toISOString()
+    const insert = database.raw.prepare(
+      'INSERT INTO dex (user_id, species_id, caught, shiny, first_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    for (let id = 1; id <= 25; id += 1) insert.run('user-1', id, 1, 0, at)
+
+    const content = executeSlashCommand(
+      interaction('dex', undefined, [{ name: 'detail', type: 5, value: true }]),
+      { playerStore: store },
+    )
+    assert.equal(content.filter((part) => part.type === 'file').length, 20)
+    const text = content.filter((part) => part.type === 'text').map((part) => part.text).join('')
+    assert.match(text, /20\/25 shown/)
+    assert.match(text, /narrow it with \/dex filter/)
   })
 })
 

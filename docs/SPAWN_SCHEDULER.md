@@ -28,6 +28,31 @@ rewards live in `src/catch-service.mjs` and the `/catch` command.
 - If no channel is eligible at a timer tick, the scheduler waits for a new
   randomized interval. It does not queue or replay missed spawns.
 
+## Game zone mode
+
+- `SPAWN_MODE` selects `ambient`, `gamezone` or `both` (default `both`).
+  Ambient keeps the rules above; the game zone runs its own timer.
+- Game zone channels come from `GAME_CHANNEL_IDS` when set. Explicit IDs take
+  precedence and skip category discovery entirely. Otherwise the bot resolves
+  the text channels (`type: 0`) whose `category_id`/`parent_id` matches
+  `GAME_CATEGORY_ID` via `GET /servers/{id}/channels`; this requires
+  `HARMONY_SERVER_ID`.
+- The game zone interval defaults to 5–8 minutes (`GAME_SPAWN_MIN_MINUTES`,
+  `GAME_SPAWN_MAX_MINUTES`). It ignores chat activity unless
+  `GAME_REQUIRE_ACTIVITY=true`.
+- At most one game zone spawn is active at a time. This is enforced by the
+  `idx_spawns_one_active_gamezone` partial unique index, so it also holds after
+  a restart. Round-robin position is stored in the `meta` table
+  (`gamezone_round_robin_next`) and survives restarts.
+- Game zone channels are excluded from ambient selection, and messages there
+  do not arm the ambient quick spawn. Chat coins still apply.
+- An invalid category, missing server ID or a category without text channels
+  disables only the game zone (with a logged error); ambient keeps running.
+  There is no silent fallback to other channels.
+- Spawn creation reserves the channel and game zone slot synchronously inside
+  one SQLite transaction before any Harmony request, so overlapping timers
+  cannot violate either constraint.
+
 ## Spawn choice and lifecycle
 
 - Select a rarity tier with the approved 60/30/9/1 weights, then select a

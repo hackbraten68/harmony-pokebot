@@ -88,12 +88,11 @@ owner, species, shiny flag, ball and spawn reference. The `dex` table tracks
 unique species, caught count, shiny flag and first-catch metadata; duplicates
 remain in the collection and are counted per species.
 
-`/dex [filter] [page]` is always **private** (ephemeral). It lists 12 species
-per page in National Dex order, with a small sprite for caught species and a
-translucent black placeholder for uncaught ones. A shiny catch is marked with
-`✨`; there are no separate shiny sprites. Filters accept `shiny`, a species
-name or a Dex number. The footer suggests the next page when more entries
-match. See [`POKEDEX.md`](POKEDEX.md).
+`/dex` is always **private** (ephemeral): a 151-species status grid plus your
+caught species. `/dex detail` lists sprites without pagination – caught
+species only by default, or filtered by `shiny`, species name or Dex number,
+capped at 20 entries per answer. A shiny catch is marked with `✨`; there are
+no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 
 ## Commands
 
@@ -105,7 +104,7 @@ match. See [`POKEDEX.md`](POKEDEX.md).
 | `/shop` | private | Ball prices |
 | `/buy <ball> [count]` | private | Buy balls |
 | `/daily` | private | Claim the daily bonus |
-| `/dex [filter] [page]` | private | Pokédex with mini sprites |
+| `/dex [filter] [detail]` | private | Pokédex overview or sprite list |
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
 | `/top [coins\|dex\|shinies]` | public | Server leaderboard |
 | `/whoami` | private | Show your Harmony user ID |

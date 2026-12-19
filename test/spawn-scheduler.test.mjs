@@ -65,6 +65,7 @@ async function withScheduler(run, options = {}) {
       editCalls.push(args)
       return { id: args[0] }
     },
+    ...options.api,
   }
   const config = {
     prefix: '!',
@@ -267,10 +268,107 @@ test('marks the spawn message as fled when the catch window runs out', async () 
     assert.equal(editCalls.length, 0)
 
     await clock.advance(120_000)
-    assert.deepEqual(editCalls, [[
-      'message-1',
-      '✨ SHINY POKÉMON! ✨\n🌿 A wild Bulbasaur appeared!\n⭐ Rarity: Common\n\n💨 Bulbasaur fled!',
-    ]])
+    assert.deepEqual(editCalls, [['message-1', '💨 Bulbasaur fled!']])
+  })
+})
+
+test('prefers explicit game zone channel IDs over category discovery', async () => {
+  let categoryCalls = 0
+  await withScheduler(async ({ scheduler, clock, sendCalls }) => {
+    assert.equal(await scheduler.start(), true)
+    assert.equal(scheduler.isGameZoneEnabled(), true)
+    await clock.advance(1_000)
+    assert.equal(categoryCalls, 0, 'category API must not be called when channel IDs are set')
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'game-channel')
+  }, {
+    api: {
+      listCategories: async () => { categoryCalls += 1; return [] },
+      listChannels: async () => { categoryCalls += 1; return [] },
+    },
+    config: {
+      spawnMode: 'both',
+      gameZone: {
+        serverId: 'server-1',
+        categoryId: 'category-1',
+        channelIds: ['game-channel'],
+        spawnMinMs: 1_000,
+        spawnMaxMs: 1_000,
+      },
+    },
+  })
+})
+
+test('discovers only text channels of the configured category', async () => {
+  await withScheduler(async ({ scheduler, clock, sendCalls }) => {
+    await scheduler.start()
+    assert.deepEqual(scheduler.gameZoneChannels(), ['text-1', 'text-2'])
+    await clock.advance(1_000)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'text-1')
+  }, {
+    api: {
+      listCategories: async () => [{ id: 'category-1', name: 'KANTO ADVENTURE' }],
+      listChannels: async () => [
+        { id: 'text-1', type: 0, category_id: 'category-1' },
+        { id: 'text-2', type: 0, parent_id: 'category-1' },
+        { id: 'voice-1', type: 2, category_id: 'category-1' },
+        { id: 'text-3', type: 0, category_id: 'category-2' },
+      ],
+    },
+    config: {
+      spawnMode: 'gamezone',
+      gameZone: { serverId: 'server-1', categoryId: 'category-1', spawnMinMs: 1_000, spawnMaxMs: 1_000 },
+    },
+  })
+})
+
+test('disables only the game zone when the category is invalid', async () => {
+  await withScheduler(async ({ scheduler, clock, sendCalls, store }) => {
+    await scheduler.start()
+    assert.equal(scheduler.isGameZoneEnabled(), false)
+    await clock.advance(1_000)
+    assert.equal(sendCalls.length, 0)
+
+    store.recordActivity('channel-1', clock.now())
+    await clock.advance(1_000)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'channel-1', 'ambient spawns keep working')
+  }, {
+    api: {
+      listCategories: async () => [{ id: 'other-category' }],
+      listChannels: async () => [],
+    },
+    config: {
+      spawnMode: 'both',
+      gameZone: { serverId: 'server-1', categoryId: 'missing-category', spawnMinMs: 1_000, spawnMaxMs: 1_000 },
+    },
+  })
+})
+
+test('rotates round-robin across game zone channels and persists the cursor', async () => {
+  await withScheduler(async ({ scheduler, clock, sendCalls, store }) => {
+    await scheduler.start()
+    const channels = []
+    for (let round = 0; round < 3; round += 1) {
+      await clock.advance(1_000)
+      channels.push(sendCalls.at(-1)[0])
+      const active = store.getActiveSpawns()
+      assert.equal(active.length, 1)
+      store.expireSpawn(active[0].id)
+    }
+    assert.deepEqual(channels, ['game-a', 'game-b', 'game-a'])
+    assert.equal(store.getGameZoneCursor(), 'game-b')
+  }, {
+    config: {
+      spawnMode: 'gamezone',
+      gameZone: {
+        channelIds: ['game-a', 'game-b'],
+        rotation: 'round-robin',
+        spawnMinMs: 1_000,
+        spawnMaxMs: 1_000,
+      },
+    },
   })
 })
 

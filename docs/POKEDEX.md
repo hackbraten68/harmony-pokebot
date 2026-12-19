@@ -34,15 +34,17 @@ face image directly below it.
 
 ## Command behavior
 
-- 12 species per page (`POKEDEX_PAGE_SIZE` in `src/pokedex-assets.mjs`).
-- Pages cover the full catalog, including uncaught species, so the layout is
-  stable. Caught rows show `×<count>` and `✨` when shiny; uncaught rows show
-  only the number and name plus `unknown.png`.
-- Sorting is National Dex order. `filter` is applied first and accepts
-  `shiny`, a species name or a one/three-digit Dex number. `page` defaults to
-  `1` and is clamped to the last available page.
-- Header: `📖 Pokédex: <caught>/151 species · Seite <page>/<pages>` plus the
-  active filter. A footer on non-final pages says `Weiter: /dex page:<next>`.
+- Default `/dex` is the 151 overview: a code-block grid, 15 cells per line,
+  with `● caught`, `✦ shiny` and `· missing`, a shiny counter and a short list
+  of caught species with `×<count>` (capped at 40, then `…and N more`).
+- `/dex detail` shows a sprite list with no pagination. Without a filter it
+  lists only caught species; `filter` accepts `shiny`, a species name or a
+  one/three-digit Dex number.
+- At most 20 sprites per detail answer (`POKEDEX_DETAIL_LIMIT` in
+  `src/pokedex-assets.mjs`). If more match, the footer says
+  `N more – narrow it with /dex filter:<name|number|shiny>`.
+- Header: `📖 Pokédex: <caught>/151 species · Caught only` or `· Filter: <f>`,
+  plus `<shown>/<matches> shown` when capped.
 - An empty collection returns `Your Pokédex is empty. Catch a Pokémon with
   /catch!` and no images. A filter with no matches returns a text-only error.
 - `/dex` stays private/ephemeral; there is no public Pokédex showcase.
@@ -52,7 +54,7 @@ face image directly below it.
 1. Keep `assets/pokedex/` tracked and confirm the raw GitHub URL loads in a
    browser.
 2. Run `npm test`; `test/pokedex-assets.test.mjs` checks the 1:1 catalog/asset
-   mapping and `test/slash-commands.test.mjs` checks pages, filters and
-   placeholders.
+   mapping and `test/slash-commands.test.mjs` checks the grid, filters,
+   placeholders and the 20-sprite cap.
 3. Restart the bot so the updated `/dex` options are registered with Harmony.
-4. Try `/dex`, `/dex page:2` and `/dex filter:shiny` as a registered player.
+4. Try `/dex`, `/dex detail` and `/dex filter:shiny` as a registered player.
