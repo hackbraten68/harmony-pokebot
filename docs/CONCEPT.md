@@ -353,6 +353,7 @@ answered ephemerally; the public result is the edited spawn message
 
 **Phase 2 – long-term motivation**
 
+- catch-animation polish & Pokémon-type biome backgrounds (e.g. Bug/Grass in grassland, Rock/Ground like Geodude & Graveler in mountains, Water on shoreline; ~6 biome GIF pairs)
 - Gen 1-inspired leveling/XP system (to be designed after revisiting classic Pokémon mechanics; no catch-rate bonus)
 - daily & weekly missions (throw 3 balls, catch a Pokémon, discover a new species, catch 5 species, etc.)
 - achievements and cosmetic badges

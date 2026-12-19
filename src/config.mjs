@@ -26,6 +26,23 @@ function parseNonNegativeNumber(raw, fallback, label = 'number') {
   return num
 }
 
+function parseAnimationUrl(raw, fallback, label = 'URL') {
+  if (raw === undefined || raw === null || raw.trim() === '') return fallback
+  const trimmed = raw.trim()
+  if (['off', 'none', 'false'].includes(trimmed.toLowerCase())) return null
+  if (!/^https?:\/\/\S+$/i.test(trimmed)) {
+    throw new Error(`${label} must be an http(s) URL or "off", got "${raw}"`)
+  }
+  return trimmed
+}
+
+export const DEFAULT_CATCH_ANIMATION_URLS = Object.freeze({
+  success:
+    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v1.gif',
+  fail:
+    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v1.gif',
+})
+
 export const BALLS = Object.freeze({
   pokeball: Object.freeze({
     id: 'pokeball',
@@ -149,6 +166,18 @@ export function createGameConfig(env = {}) {
     dailyRewardCoins: Math.trunc(parsePositiveNumber(env.DAILY_REWARD_COINS, 100)),
     dailyCooldownMs: parsePositiveNumber(env.DAILY_COOLDOWN_HOURS, 24) * 3_600_000,
     maxBuyQuantity: Math.trunc(parsePositiveNumber(env.MAX_BUY_QUANTITY, 100)),
+    catchAnimations: {
+      success: parseAnimationUrl(
+        env.CATCH_ANIMATION_SUCCESS_URL,
+        DEFAULT_CATCH_ANIMATION_URLS.success,
+        'CATCH_ANIMATION_SUCCESS_URL',
+      ),
+      fail: parseAnimationUrl(
+        env.CATCH_ANIMATION_FAIL_URL,
+        DEFAULT_CATCH_ANIMATION_URLS.fail,
+        'CATCH_ANIMATION_FAIL_URL',
+      ),
+    },
   }
 }
 

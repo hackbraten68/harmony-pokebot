@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import { DEFAULT_CATCH_ANIMATION_URLS } from '../src/config.mjs'
 import { openDatabase } from '../src/db.mjs'
 import { createPlayerStore } from '../src/player-store.mjs'
-import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS, TEST_ANIMATED_GIF_URL } from '../src/slash-commands.mjs'
+import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS } from '../src/slash-commands.mjs'
 
 function withStore(run) {
   const database = openDatabase()
@@ -26,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats', 'catch', 'dex', 'spawn', 'whoami', 'testgif', 'help'],
+    ['start', 'bal', 'stats', 'catch', 'dex', 'spawn', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -96,33 +97,77 @@ test('/dex lists caught species with counts, shiny marks and filters', () => {
   })
 })
 
-test('/catch forwards the ball option and answers with the public catch result', () => {
+test('/catch forwards the ball option and attaches the outcome animation GIF', () => {
   withStore(({ store }) => {
     store.registerPlayer({ id: 'user-1', username: 'alice' })
     const calls = []
+    let nextResult = {
+      status: 'miss',
+      species: { name: 'pikachu' },
+      ball: { name: 'Great Ball' },
+      throwNumber: 1,
+      maxThrows: 3,
+    }
     const catchService = {
       attemptCatch(input) {
         calls.push(input)
-        return {
-          status: 'miss',
-          species: { name: 'pikachu' },
-          ball: { name: 'Great Ball' },
-          throwNumber: 1,
-          maxThrows: 3,
-        }
+        return nextResult
       },
     }
-    const reply = executeSlashCommand(
+
+    const missReply = executeSlashCommand(
       interaction('catch', undefined, [{ name: 'ball', type: 3, value: 'greatball' }]),
       { playerStore: store, catchService },
     )
-    assert.match(reply, /pikachu broke free/)
+    assert.ok(Array.isArray(missReply))
+    assert.match(missReply[0].text, /pikachu broke free/)
+    assert.deepEqual(missReply[1], {
+      type: 'file',
+      url: DEFAULT_CATCH_ANIMATION_URLS.fail,
+      fileType: 'image',
+      altText: 'Failed Poké Ball capture animation',
+    })
     assert.deepEqual(calls, [{
       userId: 'user-1',
       channelId: 'channel-1',
       ballInput: 'greatball',
       eventId: 'interaction-1',
     }])
+
+    nextResult = {
+      status: 'caught',
+      species: { name: 'pikachu' },
+      shiny: false,
+      ball: { name: 'Ultra Ball' },
+      reward: 75,
+      firstCatch: true,
+    }
+    const caughtReply = executeSlashCommand(interaction('catch'), { playerStore: store, catchService })
+    assert.ok(Array.isArray(caughtReply))
+    assert.match(caughtReply[0].text, /Caught \*\*pikachu\*\*/)
+    assert.equal(caughtReply[1].url, DEFAULT_CATCH_ANIMATION_URLS.success)
+    assert.equal(caughtReply[1].fileType, 'image')
+
+    nextResult = { status: 'no_spawn' }
+    const noSpawnReply = executeSlashCommand(interaction('catch'), { playerStore: store, catchService })
+    assert.equal(typeof noSpawnReply, 'string')
+    assert.match(noSpawnReply, /no Pokémon to catch/i)
+
+    nextResult = {
+      status: 'caught',
+      species: { name: 'pikachu' },
+      shiny: false,
+      ball: { name: 'Poké Ball' },
+      reward: 25,
+      firstCatch: false,
+    }
+    const disabledReply = executeSlashCommand(interaction('catch'), {
+      playerStore: store,
+      catchService,
+      config: { game: { catchAnimations: { success: null, fail: null } } },
+    })
+    assert.equal(typeof disabledReply, 'string')
+    assert.match(disabledReply, /Caught \*\*pikachu\*\*/)
   })
 })
 
@@ -141,20 +186,6 @@ test('/spawn is admin-only and /whoami reveals the caller ID', () => {
     assert.equal(executeSlashCommand(interaction('spawn', adminUser), dependencies), 'Spawn created.')
     assert.deepEqual(spawned, ['channel-1'])
     assert.match(executeSlashCommand(interaction('whoami', adminUser), dependencies), /admin-1/)
-  })
-})
-
-test('/testgif is admin-only and answers with an animated GIF file part', () => {
-  withStore(({ store }) => {
-    const dependencies = { playerStore: store, config: { adminUserIds: new Set(['admin-1']) } }
-    const adminUser = { id: 'admin-1', username: 'admin' }
-
-    assert.match(executeSlashCommand(interaction('testgif'), dependencies), /Only configured admins/)
-    const parts = executeSlashCommand(interaction('testgif', adminUser), dependencies)
-    assert.ok(Array.isArray(parts))
-    assert.equal(parts[1].type, 'file')
-    assert.equal(parts[1].url, TEST_ANIMATED_GIF_URL)
-    assert.equal(parts[1].fileType, 'image')
   })
 })
 

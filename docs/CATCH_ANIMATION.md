@@ -60,11 +60,18 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
   in Create message). A message content can be an array of parts, including a
   `file` part with a `url` and `fileType: "image"`.
 - GIF playback in an ephemeral interaction answer was confirmed on a live
-  instance with `/testgif`.
-- **Hosting is the open blocker:** a `file` part references a URL. The bot has
-  no HTTP server or image host, so the two generic GIFs must be hosted at a
-  publicly reachable URL (public GitHub raw or a web host the operator owns).
-  Do not add a server or external image host without approval.
+  instance.
+- **Hosting:** the two generic GIFs live in this repository under
+  `assets/animations/` and are served via GitHub Raw:
+  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v1.gif`
+  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v1.gif`
+- `/catch` attaches the matching GIF as a `file` part (`fileType: image`) on
+  actual throws (`caught` or `miss`), and answers with plain text on guard
+  responses (`no_spawn`, `cooldown`, `limit`, `no_ball`, etc.). Set
+  `CATCH_ANIMATION_SUCCESS_URL=off` / `CATCH_ANIMATION_FAIL_URL=off` to disable
+  either animation.
+- When changing the animation later, bump the filename version suffix
+  (for example `-v2.gif`) so clients do not see cached copies of `-v1.gif`.
 - Inline `data:` URLs are not an option: the default message text limit is
   2000 characters (`rest.md:171`), far below the base64 size of a GIF.
 
@@ -80,6 +87,35 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
 ## Limitations
 
 - No sound and no text in the animation; the result text stays in the message.
-- The GIF needs a public URL before it can be shown in Harmony.
+- If the GitHub repository becomes private or unavailable, Harmony cannot load
+  the default GIF URLs (override or set `off` via environment variables).
 - Per-species animations (with the Pokémon sprite) are not part of the agreed
   product variant and would need considerably more hosting space.
+
+## Planned improvements: visual polish & type-based biome backgrounds
+
+The `v1` generic animations are sufficient for the initial playable loop, with
+two visual upgrades planned for a follow-up pass:
+
+1. **Animation polish:** refine throw arc, ball impact/bounce physics, wobble
+   timing, and capture/break-free particle effects.
+2. **Type-matched biome backgrounds:** instead of using a single grass scene for
+   every encounter, select the background GIF according to the Pokémon's type
+   (`species.types` in `src/data/pokemon-gen1.json`, with optional per-species
+   overrides):
+   - **Grassland / Meadow (`grassland`):** Grass, Bug, Normal, Flying (e.g.
+     Caterpie, Oddish, Pidgey)
+   - **Mountain / Rocky Crag (`mountain`):** Rock, Ground, Fighting (e.g.
+     Geodude, Graveler, Onix, Machop)
+   - **Water / Shoreline (`water`):** Water, Ice (e.g. Magikarp, Lapras)
+   - **Volcanic / Ember Field (`volcano`):** Fire, Dragon (e.g. Charmander,
+     Magmar)
+   - **Urban / Power Lab (`urban`):** Electric, Poison, Psychic (e.g. Voltorb,
+     Koffing, Abra)
+   - **Night / Haunted Mist (`night`):** Ghost (e.g. Gastly, Haunter, Gengar)
+
+Keeping animations grouped by **biome** (~6 biomes × 2 outcomes = 12 generic
+GIFs, roughly 0.5–0.8 MB total in `assets/animations/`) gives each encounter a
+fitting backdrop without bundling 302 per-species GIFs or third-party sprites.
+New or updated assets should bump the version suffix (e.g.
+`catch-mountain-success-v2.gif`) to avoid stale client caches.

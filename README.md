@@ -36,10 +36,11 @@ spawn lifecycle and ball-based catching.
    ```
 
 In a server channel where the bot can post, use `/start` to register. The bot
-also provides `/bal`, `/stats`, `/catch`, `/whoami` and `/help`; player-data
-replies are visible only to the member who ran the command, `/catch` answers
-publicly. Harmony only supports ephemeral replies on slash-command
-interactions, so the bot has no `!` prefix commands.
+also provides `/bal`, `/stats`, `/dex`, `/catch`, `/whoami` and `/help`; every
+slash-command reply is ephemeral (`flags: 64`), while public spawn, catch and
+flee events update the channel's spawn message directly. Harmony only supports
+ephemeral replies on slash-command interactions, so the bot has no `!` prefix
+commands.
 
 ## Running in Docker (e.g. on a Raspberry Pi)
 
@@ -146,8 +147,8 @@ Add an entry to `SLASH_COMMANDS` in `src/slash-commands.mjs` and handle it in
 if (commandName === 'hello') return `Hello, ${user.username}!`
 ```
 
-Commands are registered with Harmony on startup. Ephemeral replies use
-`flags: 64`; `/catch` is answered publicly so the channel sees the result.
+Commands are registered with Harmony on startup. Slash-command replies use
+`flags: 64` (ephemeral); public channel updates happen on the spawn message.
 
 ## Spawn lifecycle
 
@@ -162,8 +163,10 @@ See [`docs/SPAWN_SCHEDULER.md`](docs/SPAWN_SCHEDULER.md).
 ## Catching
 
 `/catch [pokeball|greatball|ultraball]` throws a ball at the active spawn in
-the channel. The answer is ephemeral; the channel sees the result in the
-updated spawn message (`🎉 Caught by …` or `💨 … fled!`). Each player has at
+the channel. The answer is ephemeral and includes an animated capture or
+break-free GIF (see [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md)); the
+channel sees the result in the updated spawn message (`✅ Caught by …` or
+`💨 … fled!`). Each player has at
 most three throws per spawn with a 3-second cooldown. A throw consumes the
 ball; the catch chance is the rarity's base chance times the ball multiplier,
 capped at 90%. A successful catch creates a persisted Pokémon instance,
@@ -179,6 +182,13 @@ for a live test walkthrough.
 
 ## Not implemented yet
 
+- Catch animation polish & biome backgrounds: the `v1` generic capture/fail
+  GIFs work for now, but need a visual polish pass plus type-matched biome
+  scenes (e.g. Bug/Grass Pokémon in grassland, Geodude/Graveler in mountains).
+  See [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md).
+- Ephemeral reply UX: revisit how ephemeral replies are dismissed or collapsed
+  (e.g. collapsing the catch GIF after playback or adding an auto-dismiss /
+  delete capability in Harmony).
 - Spawn artwork size: Harmony has no width/height option, so the official
   artwork fills the message. Revisit this: resize images ahead of time (needs
   an image library and a public URL host) and use the small sprite for the

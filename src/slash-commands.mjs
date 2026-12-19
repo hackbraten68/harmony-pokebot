@@ -1,7 +1,8 @@
-// Slash commands use Harmony interactions. Player data replies are ephemeral;
-// game actions such as /catch answer publicly.
+// Slash commands use Harmony interactions. Every command answers ephemerally;
+// public spawn/catch/flee events update the channel's spawn message directly.
 
 import { formatCatchResult } from './catch-service.mjs'
+import { DEFAULT_CATCH_ANIMATION_URLS } from './config.mjs'
 import { getPokemonById } from './pokemon.mjs'
 import { pokemonDisplayName } from './pokemon-catalog.mjs'
 
@@ -10,11 +11,6 @@ const BALL_CHOICES = Object.freeze([
   Object.freeze({ name: 'Great Ball', value: 'greatball' }),
   Object.freeze({ name: 'Ultra Ball', value: 'ultraball' }),
 ])
-
-// Public animated sprite, used only to test whether Harmony animates GIFs in
-// an ephemeral interaction answer.
-export const TEST_ANIMATED_GIF_URL =
-  'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-v/black-white/animated/25.gif'
 
 export const SLASH_COMMANDS = Object.freeze([
   Object.freeze({
@@ -71,12 +67,6 @@ export const SLASH_COMMANDS = Object.freeze([
   Object.freeze({
     name: 'whoami',
     description: 'Show your Harmony user ID',
-    options: Object.freeze([]),
-    required_permissions: Object.freeze([]),
-  }),
-  Object.freeze({
-    name: 'testgif',
-    description: 'Admin: test whether Harmony shows an animated GIF',
     options: Object.freeze([]),
     required_permissions: Object.freeze([]),
   }),
@@ -180,7 +170,22 @@ export function executeSlashCommand(
       ballInput: optionValue(interaction, 'ball'),
       eventId: interaction.id,
     })
-    return formatCatchResult(result) ?? 'That throw was already processed.'
+    const text = formatCatchResult(result) ?? 'That throw was already processed.'
+    const animations = config?.game?.catchAnimations ?? DEFAULT_CATCH_ANIMATION_URLS
+    const animationUrl =
+      result?.status === 'caught' ? animations?.success
+        : result?.status === 'miss' ? animations?.fail
+          : null
+    if (!animationUrl) return text
+
+    const altText =
+      result.status === 'caught'
+        ? 'Successful Poké Ball capture animation'
+        : 'Failed Poké Ball capture animation'
+    return [
+      { type: 'text', text },
+      { type: 'file', url: animationUrl, fileType: 'image', altText },
+    ]
   }
 
   if (commandName === 'spawn') {
@@ -193,14 +198,6 @@ export function executeSlashCommand(
 
   if (commandName === 'whoami') {
     return `Your user ID is ${user.id}`
-  }
-
-  if (commandName === 'testgif') {
-    if (!config?.adminUserIds?.has(user.id)) return 'Only configured admins can run this test.'
-    return [
-      { type: 'text', text: 'GIF test – animated Pikachu sprite:' },
-      { type: 'file', url: TEST_ANIMATED_GIF_URL, fileType: 'image', altText: 'Animated Pikachu sprite' },
-    ]
   }
 
   if (commandName === 'help') {
