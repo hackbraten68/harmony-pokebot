@@ -12,9 +12,10 @@ Pokédex of all 151 original species.
 2. Wait for a public spawn announcement like `🌿 A wild Pikachu appeared!`.
    Spawns only happen in channels with recent human chat activity, so just
    talking normally keeps the server alive. A spawn stays for three minutes.
-3. Throw with `/catch`, `/catch poke`, `/catch great` or `/catch ultra`. You
-   get up to three throws per spawn, three seconds apart. A miss does not end
-   the encounter; the first hit wins the Pokémon for that thrower.
+3. Throw with `/catch`, `/catch poke`, `/catch great`, `/catch ultra` or
+   `/catch master`. You get up to three throws per spawn, three seconds apart.
+   A miss does not end the encounter; the first hit wins the Pokémon for that
+   thrower.
 4. Check your progress with `/dex`, your wallet with `/bal`, and statistics
    with `/stats`.
 
@@ -56,6 +57,9 @@ card in the trainer lounge announces each new hype level.
 catch a rarity, reach a streak, or find a shiny. They rotate at midnight UTC.
 Completed quests are claimed with `/research claim:<slot>` and pay research
 points plus occasional items. Rare quests (shiny, legendary) pay much more.
+
+Spend the points with `/exchange`: it lists the offers (berries, lures, Rare
+and Legendary Lures) and redeems one with `/exchange item:<name>`.
 
 ## Daily rewards
 
@@ -99,6 +103,7 @@ Two special lures use a separate slot and can run alongside a berry:
 | `/catch [ball]` | Throw at the active spawn |
 | `/top [coins\|dex\|shinies\|streak]` | Server leaderboard |
 | `/research [claim]` | Daily quests and rewards |
+| `/exchange [item]` | Spend research points on items |
 | `/whoami` | Show your user ID |
 
 Admin-only: `/spawn [species]` forces a spawn by name or National Dex number.
@@ -123,7 +128,7 @@ must be uploaded to Harmony and their names configured by the server operator.
 If an emoji cannot be resolved, the bot falls back to plain text and the catch
 still succeeds.
 
-**I missed the spawn.** Two minutes is short; keep `/catch` ready. The channel
-message changes to a flee result when the window expires.
+**I missed the spawn.** Three minutes is short; keep `/catch` ready. The
+channel message changes to a flee result when the window expires.
 
 For the full rules and balancing tables, see [`GAME_MECHANICS.md`](GAME_MECHANICS.md).

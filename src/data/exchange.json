@@ -1,0 +1,9 @@
+{
+  "offers": [
+    { "item": "razz-berry", "cost": 10 },
+    { "item": "nanab-berry", "cost": 20 },
+    { "item": "lure", "cost": 35 },
+    { "item": "rare-lure", "cost": 40 },
+    { "item": "legendary-lure", "cost": 250 }
+  ]
+}

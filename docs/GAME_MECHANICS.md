@@ -157,6 +157,9 @@ for 10 min), Lure (250, 2.5× for 20 min).
   `/research claim:<slot>` pays the reward once, in one transaction.
 - Rewards are research points and items. Legendary and shiny quests are rare
   and pay much more.
+- `/exchange [item]` spends research points on berries and lures (offers live
+  in `src/data/exchange.json`). Redemptions are idempotent and points cannot go
+  negative.
 
 ## Collection and Pokédex
 
@@ -187,6 +190,7 @@ there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
 | `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
 | `/research [claim]` | private | Daily quests, progress and rewards |
+| `/exchange [item]` | private | Spend research points on items |
 | `/whoami` | private | Show your Harmony user ID |
 | `/help` | private | Command overview |
 | `/spawn [species]` | admin | Force a spawn |
@@ -205,6 +209,6 @@ the plain text versions. `GET /users/@me` and `READY` list the capability.
 
 ## Intentionally not implemented
 
-Team assembly, dojo/leveling, Pokémon levels, gender, Master Ball and dynamic
-per-spawn artwork are future ideas. Nothing in the teaser or docs should imply
-they are playable now.
+Team assembly, dojo/leveling, Pokémon levels, gender and dynamic per-spawn
+artwork are future ideas. Nothing in the teaser or docs should imply they are
+playable now.

@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createGameConfig, DEFAULT_CATCH_ANIMATION_URLS, loadConfig } from '../src/config.mjs'
+import {
+  createGameConfig,
+  DEFAULT_CATCH_ANIMATION_URLS,
+  loadConfig,
+  resolveCatchAnimation,
+} from '../src/config.mjs'
 
 test('configures spawn intervals and anti-repeat history within Gen I bounds', () => {
   const defaults = createGameConfig({})
@@ -82,13 +87,16 @@ test('configures the approved economy defaults and allows overrides', () => {
 
 test('configures default catch animation URLs and supports overriding or disabling them', () => {
   const defaults = createGameConfig({})
-  assert.deepEqual(defaults.catchAnimations, DEFAULT_CATCH_ANIMATION_URLS)
+  assert.equal(defaults.catchAnimations.success, DEFAULT_CATCH_ANIMATION_URLS.success)
+  assert.equal(defaults.catchAnimations.fail, DEFAULT_CATCH_ANIMATION_URLS.fail)
 
   const disabled = createGameConfig({
     CATCH_ANIMATION_SUCCESS_URL: 'off',
     CATCH_ANIMATION_FAIL_URL: 'none',
   })
-  assert.deepEqual(disabled.catchAnimations, { success: null, fail: null })
+  assert.equal(disabled.catchAnimations.success, null)
+  assert.equal(disabled.catchAnimations.fail, null)
+  assert.equal(disabled.catchAnimations.byBall.pokeball.success, null)
 
   const custom = createGameConfig({
     CATCH_ANIMATION_SUCCESS_URL: 'https://cdn.example.com/success.gif',
@@ -100,6 +108,36 @@ test('configures default catch animation URLs and supports overriding or disabli
     () => createGameConfig({ CATCH_ANIMATION_FAIL_URL: 'not-a-url' }),
     /CATCH_ANIMATION_FAIL_URL/,
   )
+})
+
+test('resolves per-ball catch animations with a generic fallback', () => {
+  const config = createGameConfig({
+    CATCH_ANIMATION_GREATBALL_SUCCESS_URL: 'https://cdn.example.com/great-success.gif',
+  })
+  assert.equal(
+    config.catchAnimations.byBall.greatball.success,
+    'https://cdn.example.com/great-success.gif',
+  )
+  assert.equal(
+    config.catchAnimations.byBall.greatball.fail,
+    DEFAULT_CATCH_ANIMATION_URLS.fail,
+  )
+  assert.equal(
+    config.catchAnimations.byBall.pokeball.success,
+    DEFAULT_CATCH_ANIMATION_URLS.success,
+  )
+  assert.equal(
+    resolveCatchAnimation(config.catchAnimations, 'greatball', 'success'),
+    'https://cdn.example.com/great-success.gif',
+  )
+  assert.equal(
+    resolveCatchAnimation(config.catchAnimations, 'ultraball', 'success'),
+    DEFAULT_CATCH_ANIMATION_URLS.success,
+  )
+
+  const off = createGameConfig({ CATCH_ANIMATION_MASTERBALL_FAIL_URL: 'off' })
+  assert.equal(resolveCatchAnimation(off.catchAnimations, 'masterball', 'fail'), null)
+  assert.throws(() => resolveCatchAnimation(off.catchAnimations, 'masterball', 'nope'), /outcome/)
 })
 
 test('SPAWN_CHANNELS=* opts into server-wide spawns and an empty list means all channels', () => {

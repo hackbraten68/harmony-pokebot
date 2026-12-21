@@ -182,6 +182,7 @@ spawn announcements and their public catch/flee edits.
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
 | `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
 | `/research [claim]` | private | Daily field research quests and rewards |
+| `/exchange [item]` | private | Spend research points on berries and lures |
 | `/whoami` | private | Show your Harmony user ID |
 | `/spawn [species]` | admin | Force a spawn in the current channel |
 
@@ -254,8 +255,9 @@ See [`docs/SPAWN_SCHEDULER.md`](docs/SPAWN_SCHEDULER.md) for delivery details an
 
 ## Catching
 
-`/catch [pokeball|greatball|ultraball]` throws a ball at the active spawn in
-the channel. The private answer includes an animated capture or break-free GIF
+`/catch [pokeball|greatball|ultraball|masterball]` throws a ball at the active
+spawn in the channel. The private answer includes an animated capture or
+break-free GIF – per ball when one is configured, otherwise the generic one
 (see [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md)); the channel sees the
 result in the updated spawn message (`✅ Caught by …` or `💨 … fled!`). Each
 player has at most three throws per spawn with a 3-second cooldown. A throw
@@ -319,10 +321,11 @@ These are deliberately out of scope for the current playable version; the docs
 and teasers do not promise them:
 
 - Team assembly, dojo/leveling, per-Pokémon levels and gender.
-- Master Ball and other 100 % catch guarantees.
+- Other 100 % catch guarantees beyond the Master Ball.
 - Dynamically rendered per-spawn cards with level/gender baked into the image.
-- Catch animation polish & type-matched biome backgrounds: the `v1` generic
-  capture/fail GIFs work for now. See [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md).
+- Catch animation polish & type-matched biome backgrounds: the `v2` generic
+  capture/fail GIFs are in use and per-ball GIFs are prepared (see
+  [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md)).
 - Ephemeral reply UX (collapsing/auto-dismissing the catch GIF).
 - Public Pokédex showcase; `/dex` stays private by decision.
 - Traded Pokémon, achievements, missions and seasonal events.

@@ -248,6 +248,19 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 12,
+    name: 'add_exchange_events',
+    sql: `
+      CREATE TABLE exchange_events (
+        event_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        item TEXT NOT NULL,
+        cost INTEGER NOT NULL CHECK (cost > 0),
+        at TEXT NOT NULL
+      );
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

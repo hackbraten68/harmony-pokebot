@@ -13,6 +13,12 @@ The agreed product variant is the **generic animation** without a Pokémon
 sprite (two files, hosted once). Per-species rendering stays available for
 development.
 
+Catch animations resolve per ball: `/catch` looks up the thrown ball
+(`pokeball`, `greatball`, `ultraball`, `masterball`), uses its GIF when one is
+configured, and otherwise falls back to the generic animation. A ball-specific
+`off` stays off – it does not fall back. The fallback chain lives in
+`resolveCatchAnimation()` in `src/config.mjs`.
+
 ### Run it
 
 ```bash
@@ -62,15 +68,21 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
   `file` part with a `url` and `fileType: "image"`.
 - GIF playback in an ephemeral interaction answer was confirmed on a live
   instance.
-- **Hosting:** the two generic GIFs live in this repository under
+- **Hosting:** the generic GIFs live in this repository under
   `assets/animations/` and are served via GitHub Raw:
   - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v2.gif`
   - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v2.gif`
+- **Per-ball assets** follow the same pattern, named
+  `catch-<ball>-success-v<n>.gif` / `catch-<ball>-fail-v<n>.gif` (for example
+  `catch-greatball-success-v1.gif`). They are wired through environment
+  variables, not code:
+  `CATCH_ANIMATION_GREATBALL_SUCCESS_URL`, `..._FAIL_URL`, and the same for
+  `POKEBALL`, `ULTRABALL` and `MASTERBALL`. See `.env.example`.
 - `/catch` attaches the matching GIF as a `file` part (`fileType: image`) on
   actual throws (`caught` or `miss`), and answers with plain text on guard
   responses (`no_spawn`, `cooldown`, `limit`, `no_ball`, etc.). Set
   `CATCH_ANIMATION_SUCCESS_URL=off` / `CATCH_ANIMATION_FAIL_URL=off` to disable
-  either animation.
+  the generic animation, or a per-ball `..._URL=off` to disable just that ball.
 - When changing the animation later, bump the filename version suffix
   (for example `-v2.gif`) so clients do not see cached copies of `-v1.gif`.
 - Inline `data:` URLs are not an option: the default message text limit is
@@ -95,11 +107,12 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
 
 ## Planned improvements: visual polish & type-based biome backgrounds
 
-The `v1` generic animations are sufficient for the initial playable loop, with
-two visual upgrades planned for a follow-up pass:
+The polished `v2` generic animations are in use, and per-ball GIFs can be
+added without code changes. Two visual upgrades remain planned:
 
-1. **Animation polish:** refine throw arc, ball impact/bounce physics, wobble
-   timing, and capture/break-free particle effects.
+1. **Ball-specific animation sets:** Great Ball, Ultra Ball and Master Ball
+   GIFs for each ball, then wire them via the `CATCH_ANIMATION_<BALL>_*_URL`
+   variables. Missing ones fall back to the generic animation.
 2. **Type-matched biome backgrounds:** instead of using a single grass scene for
    every encounter, select the background GIF according to the Pokémon's type
    (`species.types` in `src/data/pokemon-gen1.json`, with optional per-species

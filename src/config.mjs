@@ -61,6 +61,17 @@ export const DEFAULT_CATCH_ANIMATION_URLS = Object.freeze({
     'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v2.gif',
 })
 
+// Ball-specific GIF first, then the generic default. An explicit "off" (null)
+// for a ball stays off instead of falling back.
+export function resolveCatchAnimation(catchAnimations, ballId, outcome) {
+  if (outcome !== 'success' && outcome !== 'fail') {
+    throw new TypeError('catch animation outcome must be "success" or "fail"')
+  }
+  const specific = ballId ? catchAnimations?.byBall?.[ballId]?.[outcome] : undefined
+  if (specific !== undefined) return specific
+  return catchAnimations?.[outcome] ?? null
+}
+
 export const BALLS = Object.freeze({
   pokeball: Object.freeze({
     id: 'pokeball',
@@ -189,6 +200,16 @@ export function createGameConfig(env = {}) {
     ]),
   )
 
+  const defaultAnimationSuccess = parseAnimationUrl(
+    env.CATCH_ANIMATION_SUCCESS_URL,
+    DEFAULT_CATCH_ANIMATION_URLS.success,
+    'CATCH_ANIMATION_SUCCESS_URL',
+  )
+  const defaultAnimationFail = parseAnimationUrl(
+    env.CATCH_ANIMATION_FAIL_URL,
+    DEFAULT_CATCH_ANIMATION_URLS.fail,
+    'CATCH_ANIMATION_FAIL_URL',
+  )
   const starterBerries = Object.freeze({ 'razz-berry': 2, 'nanab-berry': 1 })
 
   return {
@@ -243,15 +264,27 @@ export function createGameConfig(env = {}) {
     dailyPrestigeTitles: Object.freeze(['Streak Geek', 'Streak Expert', 'Streak Master']),
     maxBuyQuantity: Math.trunc(parsePositiveNumber(env.MAX_BUY_QUANTITY, 100)),
     catchAnimations: {
-      success: parseAnimationUrl(
-        env.CATCH_ANIMATION_SUCCESS_URL,
-        DEFAULT_CATCH_ANIMATION_URLS.success,
-        'CATCH_ANIMATION_SUCCESS_URL',
-      ),
-      fail: parseAnimationUrl(
-        env.CATCH_ANIMATION_FAIL_URL,
-        DEFAULT_CATCH_ANIMATION_URLS.fail,
-        'CATCH_ANIMATION_FAIL_URL',
+      success: defaultAnimationSuccess,
+      fail: defaultAnimationFail,
+      byBall: Object.fromEntries(
+        Object.keys(BALLS).map((id) => {
+          const prefix = `CATCH_ANIMATION_${id.toUpperCase()}`
+          return [
+            id,
+            {
+              success: parseAnimationUrl(
+                env[`${prefix}_SUCCESS_URL`],
+                defaultAnimationSuccess,
+                `${prefix}_SUCCESS_URL`,
+              ),
+              fail: parseAnimationUrl(
+                env[`${prefix}_FAIL_URL`],
+                defaultAnimationFail,
+                `${prefix}_FAIL_URL`,
+              ),
+            },
+          ]
+        }),
       ),
     },
   }

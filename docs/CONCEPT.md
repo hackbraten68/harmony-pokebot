@@ -158,6 +158,7 @@ Starting kit on `/start`: **200 coins + 10 Poké Balls**.
 | Poké Ball (`pokeball`) | 25 | 1.0× |
 | Great Ball (`greatball`) | 75 | 1.5× |
 | Ultra Ball (`ultraball`) | 200 | 2.0× |
+| Master Ball (`masterball`) | not sold | guaranteed catch (day-30 daily reward) |
 
 ## XP and leveling (intentionally open for Phase 2)
 
@@ -326,6 +327,7 @@ meta(
 | `/use <item>` | Apply a per-channel spawn-rate effect |
 | `/dex [filter] [detail] [grid]` | Pokédex progress, duplicates, shinies, mini sprites |
 | `/research [claim]` | Daily field-research quests and rewards |
+| `/exchange [item]` | Spend research points on items |
 
 ### Slash – public
 

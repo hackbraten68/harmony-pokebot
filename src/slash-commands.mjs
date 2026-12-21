@@ -3,8 +3,15 @@
 
 import { card, supportsCards } from './cards.mjs'
 import { formatCatchResult } from './catch-service.mjs'
-import { BALLS, DEFAULT_CATCH_ANIMATION_URLS, RARITIES, resolveBall } from './config.mjs'
+import {
+  BALLS,
+  DEFAULT_CATCH_ANIMATION_URLS,
+  RARITIES,
+  resolveBall,
+  resolveCatchAnimation,
+} from './config.mjs'
 import { ITEM_CHOICES, listItems, resolveItem } from './items.mjs'
+import { EXCHANGE_CHOICES } from './exchange.mjs'
 import { getPokemonById, POKEMON_SPECIES } from './pokemon.mjs'
 import { pokemonDisplayName } from './pokemon-catalog.mjs'
 import { createPokedexAssets, POKEDEX_DETAIL_LIMIT } from './pokedex-assets.mjs'
@@ -172,6 +179,20 @@ export const SLASH_COMMANDS = Object.freeze([
     required_permissions: Object.freeze([]),
   }),
   Object.freeze({
+    name: 'exchange',
+    description: 'Spend research points on items',
+    options: Object.freeze([
+      Object.freeze({
+        type: 3,
+        name: 'item',
+        description: 'Item to redeem (default: list offers)',
+        required: false,
+        choices: EXCHANGE_CHOICES,
+      }),
+    ]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
     name: 'whoami',
     description: 'Show your Harmony user ID',
     options: Object.freeze([]),
@@ -308,7 +329,7 @@ function createCatchCard(result) {
 
 export function executeSlashCommand(
   interaction,
-  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService } = {},
+  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService, exchangeService } = {},
 ) {
   const commandName = interaction?.data?.name
   const user = interaction?.user
@@ -842,10 +863,11 @@ export function executeSlashCommand(
       }
     }
     const animations = config?.game?.catchAnimations ?? DEFAULT_CATCH_ANIMATION_URLS
-    const animationUrl =
-      result?.status === 'caught' ? animations?.success
-        : result?.status === 'miss' ? animations?.fail
-          : null
+    const animationOutcome =
+      result?.status === 'caught' ? 'success' : result?.status === 'miss' ? 'fail' : null
+    const animationUrl = animationOutcome
+      ? resolveCatchAnimation(animations, result?.ball?.id, animationOutcome)
+      : null
     const altText =
       result?.status === 'caught'
         ? 'Successful Poké Ball capture animation'
@@ -1017,6 +1039,77 @@ export function executeSlashCommand(
     ].join('\n')
   }
 
+  if (commandName === 'exchange') {
+    const player = playerStore.getBalance(user.id)
+    if (!player) return unregisteredMessage()
+    if (!exchangeService) return 'The research exchange is not available right now.'
+    const points = exchangeService.getPoints?.(user.id) ?? 0
+    const itemInput = optionValue(interaction, 'item')
+
+    if (itemInput === undefined) {
+      const offers = exchangeService.offers ?? []
+      if (supportsCards(capabilities)) {
+        return [
+          card({
+            eyebrow: 'Research exchange',
+            title: "🔬 Oak's Exchange",
+            media: { kind: 'emoji', emoji: '🔬' },
+            aside: { value: String(points), label: 'Research pts' },
+            blocks: [
+              {
+                kind: 'stats',
+                items: offers.slice(0, 6).map((offer) => ({
+                  label: `${offer.item.emoji ? `${offer.item.emoji} ` : ''}${offer.item.name}`,
+                  value: `${offer.cost} pts`,
+                })),
+              },
+            ],
+            footer: 'Redeem with /exchange item:<name>',
+          }),
+        ]
+      }
+      return [
+        `🔬 Oak's Exchange · ${points} research points`,
+        ...offers.map((offer) => `${offer.item.name} – ${offer.cost} pts`),
+        '',
+        'Redeem with /exchange item:<name>',
+      ].join('\n')
+    }
+
+    const result = exchangeService.redeem({
+      userId: user.id,
+      itemInput,
+      eventId: `${interaction.id}:exchange`,
+    })
+    if (result.status === 'unknown_offer') return 'Unknown exchange offer. Use /exchange to see them.'
+    if (result.status === 'duplicate') return 'That exchange was already processed.'
+    if (result.status === 'not_registered') return unregisteredMessage()
+    if (result.status === 'not_enough') {
+      return `You need ${result.offer.cost} research points for ${result.offer.item.name}, but you have ${result.points}.`
+    }
+    if (result.status === 'redeemed') {
+      if (supportsCards(capabilities)) {
+        return [
+          card({
+            eyebrow: 'Exchange complete',
+            title: `✅ ${result.offer.item.name}`,
+            media: { kind: 'emoji', emoji: result.offer.item.emoji ?? '🎁' },
+            aside: { value: `-${result.offer.cost}`, label: 'Research' },
+            blocks: [
+              {
+                kind: 'stats',
+                items: [{ label: 'Research left', value: String(result.points) }],
+              },
+            ],
+            footer: 'Check /bal for your inventory',
+          }),
+        ]
+      }
+      return `✅ Redeemed ${result.offer.item.name} for ${result.offer.cost} research points. You have ${result.points} left.`
+    }
+    return 'The exchange could not be completed.'
+  }
+
   if (commandName === 'whoami') {
     return `Your user ID is ${user.id}`
   }
@@ -1034,6 +1127,7 @@ export function executeSlashCommand(
       '/catch [ball] – throw at the active spawn',
       '/top [coins|dex|shinies|streak] – server leaderboard',
       '/research [claim] – daily quests and rewards',
+      '/exchange [item] – spend research points on items',
       '/whoami – your Harmony user ID',
     ].join('\n')
   }

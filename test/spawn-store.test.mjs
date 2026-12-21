@@ -23,7 +23,7 @@ test('adds a versioned channel activity table without changing catalog data', ()
       .prepare('SELECT version, name FROM schema_migrations ORDER BY version')
       .all()
       .map((row) => ({ ...row }))
-    assert.deepEqual(migration.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    assert.deepEqual(migration.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     assert.ok(migration[1].name.includes('channel_activity'))
     assert.ok(
       database.raw

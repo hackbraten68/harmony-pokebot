@@ -27,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'whoami', 'help'],
+    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'exchange', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -678,6 +678,57 @@ test('/research lists quests and claims rewards', () => {
         dependencies,
       ),
       /Not done yet/,
+    )
+  })
+})
+
+test('/exchange lists offers and redeems items', () => {
+  withStore(({ store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const calls = []
+    let next = {
+      status: 'redeemed',
+      offer: { item: { id: 'rare-lure', name: 'Rare Lure', emoji: '🧲' }, cost: 40 },
+      points: 60,
+    }
+    const exchangeService = {
+      offers: [{ item: { id: 'rare-lure', name: 'Rare Lure', emoji: '🧲' }, cost: 40 }],
+      getPoints: () => 100,
+      redeem: (input) => {
+        calls.push(input)
+        return next
+      },
+    }
+    const dependencies = { playerStore: store, exchangeService, capabilities: ['cards'] }
+
+    const list = executeSlashCommand(interaction('exchange'), dependencies)
+    assert.equal(list[0].type, 'card')
+    assert.equal(list[0].aside.value, '100')
+    assert.equal(list[0].blocks[0].items[0].value, '40 pts')
+
+    const redeemed = executeSlashCommand(
+      interaction('exchange', undefined, [{ name: 'item', type: 3, value: 'rare-lure' }]),
+      dependencies,
+    )
+    assert.equal(redeemed[0].type, 'card')
+    assert.equal(redeemed[0].aside.value, '-40')
+    assert.deepEqual(calls[0], {
+      userId: 'user-1',
+      itemInput: 'rare-lure',
+      eventId: 'interaction-1:exchange',
+    })
+
+    next = {
+      status: 'not_enough',
+      offer: { item: { name: 'Legendary Lure' }, cost: 250 },
+      points: 60,
+    }
+    assert.match(
+      executeSlashCommand(
+        interaction('exchange', undefined, [{ name: 'item', type: 3, value: 'legendary-lure' }]),
+        dependencies,
+      ),
+      /need 250 research points/,
     )
   })
 })

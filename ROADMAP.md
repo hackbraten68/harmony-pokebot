@@ -40,6 +40,7 @@ what is playable today.
   guaranteed Legendary Lure.
 - Daily field research: deterministic quests, catch-driven progress, research
   points and item rewards.
+- Oak's Exchange: research points redeemable for berries and encounter lures.
 - Catch-streak rewards with coin bonuses, milestone balls and a `/top` board.
 - Daily streak with UTC-day rewards, 7/14/21/30 milestones, Master Ball and
   prestige titles at day 30.
@@ -100,8 +101,8 @@ what is playable today.
 
 ## Blocked / deliberately deferred
 
-- **Master Ball** – there is no 100 % catch guarantee in the active game yet;
-  adding it needs a product decision.
+- **Other 100 % catch guarantees** – the Master Ball is in (day-30 daily
+  reward, guaranteed catch); every other guarantee needs a product decision.
 - **Dynamic per-spawn cards with level/gender** – blocked by bot-controlled
   image hosting; Harmony attachments are URL-only.
 - **Custom per-server spawn artwork** – would need hosting and moderation.

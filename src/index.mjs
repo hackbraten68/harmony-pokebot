@@ -4,6 +4,7 @@ import { createGateway } from './gateway.mjs'
 import { openDatabase } from './db.mjs'
 import { createPlayerStore } from './player-store.mjs'
 import { createQuestService } from './quest-service.mjs'
+import { createExchangeService } from './exchange-service.mjs'
 import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS } from './slash-commands.mjs'
 import { createShutdownHandler } from './shutdown.mjs'
 import { createSpawnStore } from './spawn-store.mjs'
@@ -35,6 +36,7 @@ const encounterStore = createEncounterStore(database)
 const emojiCatalog = createEmojiCatalog({ api, names: config.emojiNames, log: console })
 const pokedexAssets = createPokedexAssets({ baseUrl: config.pokedexAssetBaseUrl })
 const questService = createQuestService({ database, playerStore })
+const exchangeService = createExchangeService({ database, playerStore })
 const starterGrant = grantItemsOnce({
   database,
   playerStore,
@@ -162,6 +164,7 @@ const gateway = createGateway({
           itemService,
           lureAnnouncer,
           questService,
+          exchangeService,
         })
       } catch (err) {
         console.error(`Slash command "${d.data?.name ?? 'unknown'}" failed:`, err.message)
