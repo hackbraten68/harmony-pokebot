@@ -26,8 +26,8 @@ skips metrics JSON), `--species <id>`, `--sprite <path-or-url>`,
 `--out <dir>`, `--fps <n>` (default 15).
 
 Versioned generic assets live in `assets/animations/`:
-- `assets/animations/catch-generic-success-v1.gif`
-- `assets/animations/catch-generic-fail-v1.gif`
+- `assets/animations/catch-generic-success-v2.gif`
+- `assets/animations/catch-generic-fail-v2.gif`
 
 Scratch outputs go to `data/`, which is gitignored.
 
@@ -51,7 +51,8 @@ Scratch outputs go to `data/`, which is gitignored.
 | Pikachu | fail | 45 (3 s) | ≈ 79 KiB | ≈ 0.2 s |
 
 Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
-2 MB target.
+2 MB target. The polished v2 generic GIFs are larger: success ≈ 97 KiB, fail
+≈ 80 KiB (480×270).
 
 ## Harmony findings
 
@@ -63,8 +64,8 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
   instance.
 - **Hosting:** the two generic GIFs live in this repository under
   `assets/animations/` and are served via GitHub Raw:
-  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v1.gif`
-  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v1.gif`
+  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v2.gif`
+  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v2.gif`
 - `/catch` attaches the matching GIF as a `file` part (`fileType: image`) on
   actual throws (`caught` or `miss`), and answers with plain text on guard
   responses (`no_spawn`, `cooldown`, `limit`, `no_ball`, etc.). Set

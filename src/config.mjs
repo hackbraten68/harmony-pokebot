@@ -56,9 +56,9 @@ function parseAnimationUrl(raw, fallback, label = 'URL') {
 
 export const DEFAULT_CATCH_ANIMATION_URLS = Object.freeze({
   success:
-    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v1.gif',
+    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v2.gif',
   fail:
-    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v1.gif',
+    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v2.gif',
 })
 
 export const BALLS = Object.freeze({
