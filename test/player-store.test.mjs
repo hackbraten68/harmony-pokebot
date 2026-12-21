@@ -104,8 +104,46 @@ test('returns balance and collection statistics for an enrolled player', async (
       totalCaught: 1,
       uniqueSpecies: 1,
       shinyCount: 1,
+      catchStreak: 0,
+      bestCatchStreak: 0,
+      dailyStreak: 0,
+      prestige: 0,
+      title: null,
     })
     assert.equal(store.getStats('missing-user'), null)
+  })
+})
+
+test('resets the active streak of every player who threw at a fled spawn', () => {
+  withStore(({ database, store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    store.registerPlayer({ id: 'user-2', username: 'bob' })
+    store.registerPlayer({ id: 'user-3', username: 'carol' })
+    database.raw.prepare('UPDATE users SET catch_streak = 4, best_catch_streak = 4 WHERE id IN (?, ?)')
+      .run('user-1', 'user-2')
+    database.raw.prepare('UPDATE users SET catch_streak = 7, best_catch_streak = 7 WHERE id = ?')
+      .run('user-3')
+
+    const insertSpawn = database.raw.prepare(`INSERT INTO spawns
+      (id, channel_id, species_id, rarity, shiny, spawned_at, expires_at, status)
+      VALUES (?, ?, 1, 'common', 0, ?, ?, 'active')`)
+    const spawnedAt = new Date().toISOString()
+    const expiresAt = new Date(Date.now() + 60_000).toISOString()
+    insertSpawn.run('spawn-1', 'channel-1', spawnedAt, expiresAt)
+    insertSpawn.run('spawn-2', 'channel-2', spawnedAt, expiresAt)
+    const at = new Date().toISOString()
+    const insertThrow = database.raw.prepare(`INSERT INTO throws
+      (event_id, spawn_id, user_id, ball, chance, rolled, caught, at)
+      VALUES (?, ?, ?, 'pokeball', 0.5, 0.9, 0, ?)`)
+    insertThrow.run('e1', 'spawn-1', 'user-1', at)
+    insertThrow.run('e2', 'spawn-1', 'user-2', at)
+    insertThrow.run('e3', 'spawn-2', 'user-2', at)
+
+    assert.deepEqual(store.resetStreaksForSpawn('spawn-1'), { players: 2, reset: 2 })
+    assert.equal(store.getStats('user-1').catchStreak, 0)
+    assert.equal(store.getStats('user-1').bestCatchStreak, 4)
+    assert.equal(store.getStats('user-2').catchStreak, 0)
+    assert.equal(store.getStats('user-3').catchStreak, 7, 'non-participants keep their streak')
   })
 })
 
@@ -146,29 +184,85 @@ test('purchases items atomically and idempotently without a negative balance', a
   })
 })
 
-test('claims the daily reward once per cooldown and idempotently', () => {
+test('claims the daily reward once per UTC day and idempotently', () => {
   const database = openDatabase()
   let clock = new Date('2026-12-19T12:00:00.000Z')
   try {
     const store = createPlayerStore(database, { now: () => clock })
     store.registerPlayer({ id: 'user-1', username: 'alice' })
 
-    const first = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-1' })
-    assert.deepEqual(first, { claimed: true, reward: 100, coins: 300 })
+    const first = store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'daily-1' })
+    assert.equal(first.claimed, true)
+    assert.equal(first.reward, 100)
+    assert.equal(first.streak, 1)
+    assert.equal(first.coins, 300)
 
-    const duplicate = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-1' })
+    const duplicate = store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'daily-1' })
     assert.equal(duplicate.claimed, false)
     assert.equal(duplicate.duplicate, true)
 
-    const tooSoon = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-2' })
+    const tooSoon = store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'daily-2' })
     assert.equal(tooSoon.claimed, false)
-    assert.equal(tooSoon.waitMs, 86_400_000)
+    assert.equal(tooSoon.waitMs, 12 * 3_600_000, 'waits until the next UTC midnight')
     assert.equal(store.getBalance('user-1').coins, 300)
 
     clock = new Date('2026-12-20T12:00:01.000Z')
-    const next = store.claimDaily({ userId: 'user-1', reward: 100, cooldownMs: 86_400_000, eventId: 'daily-3' })
+    const next = store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'daily-3' })
     assert.equal(next.claimed, true)
-    assert.equal(store.getBalance('user-1').coins, 400)
+    assert.equal(next.streak, 2)
+    assert.equal(next.reward, 110, 'the daily reward grows with the streak')
+    assert.equal(store.getBalance('user-1').coins, 410)
+  } finally {
+    database.close()
+  }
+})
+
+test('pays streak milestones, resets after a missed day and prestiges at day 30', () => {
+  const database = openDatabase()
+  let clock = new Date('2026-12-19T12:00:00.000Z')
+  const rewards = [{ day: 2, coins: 50, items: { greatball: 1 } }]
+  try {
+    const store = createPlayerStore(database, { now: () => clock })
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+
+    store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'd1', streakRewards: rewards })
+    clock = new Date('2026-12-20T12:00:00.000Z')
+    const second = store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'd2', streakRewards: rewards })
+    assert.equal(second.streak, 2)
+    assert.equal(second.milestoneDay, 2)
+    assert.deepEqual(second.items, { greatball: 1 })
+    assert.equal(store.getItemCount('user-1', 'greatball'), 1)
+
+    // Skipping a day restarts the streak.
+    clock = new Date('2026-12-22T12:00:00.000Z')
+    const afterGap = store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'd3', streakRewards: rewards })
+    assert.equal(afterGap.streak, 1)
+
+    // Reaching the maximum pays the final milestone and raises prestige.
+    database.raw.prepare('UPDATE users SET daily_streak = 29, daily_day = ? WHERE id = ?')
+      .run('2026-12-22', 'user-1')
+    clock = new Date('2026-12-23T12:00:00.000Z')
+    const prestige = store.claimDaily({
+      userId: 'user-1',
+      reward: 100,
+      eventId: 'd4',
+      maxStreak: 30,
+      prestigeTitles: ['Streak Geek', 'Streak Expert'],
+      streakRewards: [{ day: 30, coins: 1000, items: { masterball: 1 } }],
+    })
+    assert.equal(prestige.streak, 30)
+    assert.equal(prestige.reset, true)
+    assert.equal(prestige.prestige, 1)
+    assert.equal(prestige.title, 'Streak Geek')
+    assert.deepEqual(prestige.items, { masterball: 1 })
+    assert.equal(store.getItemCount('user-1', 'masterball'), 1)
+    assert.equal(store.getStats('user-1').dailyStreak, 0, 'the next run starts at 1 tomorrow')
+
+    // Prestige doubles the next claim.
+    clock = new Date('2026-12-24T12:00:00.000Z')
+    const doubled = store.claimDaily({ userId: 'user-1', reward: 100, eventId: 'd5' })
+    assert.equal(doubled.multiplier, 2)
+    assert.equal(doubled.reward, 200)
   } finally {
     database.close()
   }

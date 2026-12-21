@@ -1,0 +1,79 @@
+{
+  "categories": {
+    "classic": {
+      "weight": 30,
+      "lines": [
+        "💨 {pokemon} used Teleport! It's super effective!",
+        "🏃 {pokemon} got away safely!",
+        "👀 Wild {pokemon} decided you're not worth the XP.",
+        "🎮 {pokemon} has left the battle!",
+        "💀 You were too slow! {pokemon} escaped!",
+        "💤 {pokemon} used Rest... somewhere else.",
+        "🌀 {pokemon} used Escape Rope!",
+        "💫 {pokemon} vanished! Critical escape!",
+        "🔴 {pokemon} broke free and ran!",
+        "🎵 {pokemon} fled to the tall grass!",
+        "⏳ The wild {pokemon} grew tired of waiting.",
+        "🧭 {pokemon} wandered off to Route 1."
+      ]
+    },
+    "meme": {
+      "weight": 30,
+      "lines": [
+        "🐟 {pokemon} used Splash! ...and somehow escaped.",
+        "🚀 Team Rocket is blasting off again! So is {pokemon}!",
+        "🧢 Professor Oak: There's a time and place for everything! Not for catching {pokemon}, apparently.",
+        "🥪 {pokemon} went looking for a jelly-filled donut.",
+        "👀 {pokemon} saw your Poké Balls and said NOPE.",
+        "💀 {pokemon} escaped faster than Ash ages.",
+        "🦆 {pokemon} is experiencing Psyduck-level confusion.",
+        "🗿 {pokemon} went to find the real Mew under the truck.",
+        "💤 {pokemon} pulled a Snorlax and stopped participating.",
+        "🧱 {pokemon} is convinced you can push that boulder with Strength.",
+        "🚲 {pokemon} took your bike and left.",
+        "🥚 {pokemon} is waiting for you to walk 5,000 steps."
+      ]
+    },
+    "cheeky": {
+      "weight": 25,
+      "lines": [
+        "💨 {pokemon} has left the chat.",
+        "👋 {pokemon} said \"Nah, I'm good.\"",
+        "🏃 {pokemon} saw your catch rate and laughed.",
+        "💀 {pokemon} chose freedom over your questionable Poké Ball collection.",
+        "👀 {pokemon} waited 15 minutes. You had ONE job.",
+        "🫡 {pokemon} has successfully avoided unpaid trainer labor.",
+        "🚪 {pokemon} disconnected from the server.",
+        "🤷 {pokemon} decided to become someone else's problem.",
+        "🏃 {pokemon} ran away like it owes Team Rocket money.",
+        "📵 {pokemon} left you on read.",
+        "🧾 {pokemon} filed for independence.",
+        "🛌 {pokemon} is not being paid enough for this."
+      ]
+    },
+    "safari": {
+      "weight": 15,
+      "lines": [
+        "🪨 {pokemon} saw you reaching for a rock and left.",
+        "🍓 {pokemon} wasn't impressed by your bait.",
+        "🏃 {pokemon} fled! Classic Safari Zone experience.",
+        "🎟️ {pokemon} decided your Safari Game was over.",
+        "👀 {pokemon} is watching you from the tall grass.",
+        "💨 {pokemon} escaped. Better luck next encounter!",
+        "🎮 Safari Zone RNG strikes again! {pokemon} fled!",
+        "🥚 {pokemon} vanished before you could throw your last Safari Ball."
+      ]
+    }
+  },
+  "species": {
+    "12": ["🦋 {pokemon} flew off into the sunset. Cue the sad music."],
+    "52": ["💰 {pokemon} took the money and ran!"],
+    "54": ["🤯 {pokemon} forgot why it was here."],
+    "63": ["🌀 {pokemon} used Teleport! Of course it did."],
+    "79": ["🐌 {pokemon} just realized the event started."],
+    "92": ["👻 {pokemon} ghosted everyone. Literally."],
+    "129": ["🐟 {pokemon} used Splash! Nothing happened. Then it left."],
+    "132": ["🟣 {pokemon} transformed into an absence."],
+    "143": ["💤 {pokemon} rolled over and went back to sleep."]
+  }
+}

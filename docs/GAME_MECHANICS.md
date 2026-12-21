@@ -21,7 +21,7 @@ environment variable exists; the values below are the defaults.
    instance, updates the Pokédex and pays coins. The channel sees the result in
    the edited spawn message; the player's slash-command reply is ephemeral and
    includes an animated capture or break-free GIF.
-5. If nobody catches the Pokémon within the two-minute window, the spawn is
+5. If nobody catches the Pokémon within the three-minute window, the spawn is
    marked expired and the channel message is edited to a flee result.
 
 ## Spawn rules
@@ -35,10 +35,31 @@ environment variable exists; the values below are the defaults.
 - Eligibility: human text-channel activity in the last **30 minutes**, with an
   optional `SPAWN_CHANNELS` allow-list. No eligible channel means no spawn;
   missed spawns are never replayed in a burst.
-- One active spawn per channel. `SPAWN_WINDOW_SECONDS` controls the catch window
-  (default **120 seconds**).
+- One active spawn per channel, and up to `GAME_MAX_ACTIVE_SPAWNS` (default 2)
+  in the game zone. `SPAWN_WINDOW_SECONDS` controls the catch window (default
+  **180 seconds**).
 - Shiny is rolled once when the spawn is created at **1 / 512**, independent of
   rarity.
+- Berries, lures and server events can shorten the interval per channel (see
+  [Items and effects](#items-and-effects)).
+- **Hype:** while many trainers chat, the interval shortens for both modes.
+  Active users in the last 10 minutes map to 1× (0–1), 1.25× (2–4), 1.5×
+  (5–9) and 2× (10+), capped by `HYPE_MAX_MULTIPLIER`. Hype never changes
+  rarity, shiny odds or catch chance, and does not restrict channels. Crossing
+  a level posts a card in `HYPE_ANNOUNCEMENT_CHANNEL_ID`.
+
+## Flee messages
+
+When a spawn flees, the public message becomes a single random one-liner from
+`src/data/flee-lines.json` instead of repeating the spawn story. The pools are
+weighted classic / meme / cheeky / Safari Zone lines (30/30/25/15), the last
+five lines are avoided while alternatives exist, and species-specific easter
+eggs are used about half the time. Safari Zone lines only appear in channels
+listed in `SAFARI_CHANNEL_IDS`, and outside that channel the Safari weight is
+redistributed. Every line names the Pokémon; a missing or invalid line file
+falls back to `💨 <name> fled!`, so a flee edit never fails. The sparkle `✨`
+is reserved for shiny spawns: stored lines may not contain it, and a shiny
+flee is prefixed with `✨ SHINY:`, so a sparkle always means shiny.
 
 ## Rarity and species choice
 
@@ -48,10 +69,10 @@ the buffer, its oldest entry is released so the weights stay exact.
 
 | Rarity | Spawn weight | Base catch chance | Catch reward | First catch (×3) |
 |---|---:|---:|---:|---:|
-| Common | 60 % | 60 % | 25 coins | 75 coins |
-| Uncommon | 30 % | 40 % | 50 coins | 150 coins |
-| Rare | 9 % | 20 % | 150 coins | 450 coins |
-| Legendary | 1 % | 5 % | 500 coins | 1500 coins |
+| Common | 60 % | 60 % | 50 coins | 150 coins |
+| Uncommon | 30 % | 40 % | 75 coins | 225 coins |
+| Rare | 9 % | 20 % | 200 coins | 600 coins |
+| Legendary | 1 % | 5 % | 600 coins | 1800 coins |
 
 ## Balls and catch chance
 
@@ -63,14 +84,42 @@ the buffer, its oldest entry is released so the weights stay exact.
 | Great Ball | 75 | 1.5 | 90 %* | 60 % | 30 % | 7.5 % |
 | Ultra Ball | 200 | 2.0 | 90 %* | 80 % | 40 % | 10 % |
 
-\* capped at 90 %. There is deliberately no 100 % ball in the active game.
+\* capped at 90 %. The exception is the **Master Ball**: it is never sold, always
+catches, and is only earned at the day-30 daily milestone.
 
 Ball aliases: `poke` / `pb`, `great` / `gb`, `ultra` / `ub`. `/start` grants
 **200 coins + 10 Poké Balls**; `/buy` accepts 1–100 balls per purchase.
 
+## Items and effects
+
+Berries and lures are data-driven consumables in `src/data/items.json`. Using
+one with `/use <item>` consumes it and creates a **channel effect** that
+shortens the spawn interval in that channel for a limited time.
+
+- Only **one item effect per channel** can run at once. A second use is
+  rejected and does not consume the item.
+- Server and weekend events use `scope = server` and may run alongside an item
+  effect; their multipliers multiply.
+- Effective interval:
+  `max(floor, base / min(4, item multiplier × event multipliers))`
+  with `SPAWN_EFFECT_MAX_MULTIPLIER` and the two floor settings.
+- While a channel effect runs, spawn attempts in that mode are aimed at the
+  affected channel.
+- Rarity weights, shiny odds, catch chance and rewards are unaffected.
+- The starting kit includes 2 Razz Berries and 1 Nanab Berry; players that
+  existed before the items were added received them once via a meta-flagged
+  grant.
+
+Example items: Razz Berry (50 coins, 1.5× for 15 min), Nanab Berry (120, 2×
+for 10 min), Lure (250, 2.5× for 20 min).
+
 ## Economy and progress
 
-- `/daily`: +100 coins once per 24 hours.
+- `/daily`: once per UTC day. The reward grows with the streak
+  (`100 + 10 × (day − 1)`); milestones at days 7/14/21/30 add coins and items.
+  Reaching day 30 pays a Master Ball, raises prestige, restarts the streak and
+  doubles later daily claims (flat ×2). Titles: Streak Geek → Streak Expert →
+  Streak Master. Missing a day restarts at 1.
 - Chat coins: +5 coins per qualifying message, at least five non-whitespace
   characters, 60-second cooldown and a UTC daily cap of 150 coins.
 - Pokédex milestones, paid once per account:
@@ -78,6 +127,11 @@ Ball aliases: `poke` / `pb`, `great` / `gb`, `ultra` / `ub`. `/start` grants
   - 50 species → 500 coins + 3 Ultra Balls
   - 100 species → 1500 coins + 10 Ultra Balls
   - 151 species → 5000 coins + 25 Ultra Balls
+- **Catch streak:** every successful catch extends it. It resets only when a
+  spawn the player threw at flees. Coins: `min(25, (streak − 1) × 2)`; ball
+  rewards at streak 2 (Poké Ball), 5 (Great Ball) and every multiple of 10
+  (Ultra Ball). `/top streak` ranks the best streak, `/stats` shows the current
+  and best streak.
 - All balance changes are recorded in `transactions`; balances cannot become
   negative.
 
@@ -88,11 +142,12 @@ owner, species, shiny flag, ball and spawn reference. The `dex` table tracks
 unique species, caught count, shiny flag and first-catch metadata; duplicates
 remain in the collection and are counted per species.
 
-`/dex` is always **private** (ephemeral): a 151-species status grid plus your
-caught species. `/dex detail` lists sprites without pagination – caught
-species only by default, or filtered by `shiny`, species name or Dex number,
-capped at 20 entries per answer. A shiny catch is marked with `✨`; there are
-no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
+`/dex` is always **private** (ephemeral): a summary with per-rarity progress,
+your caught species and the missing Dex numbers as ranges. `/dex grid` shows
+the full 151-species grid, and `/dex detail` lists sprites without pagination –
+caught species only by default, or filtered by `shiny`, species name or Dex
+number, capped at 20 entries per answer. A shiny catch is marked with `✨`;
+there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 
 ## Commands
 
@@ -101,18 +156,28 @@ no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 | `/start` | private | Register and receive the starting kit |
 | `/bal` | private | Coins and ball inventory |
 | `/stats` | private | Collection statistics |
-| `/shop` | private | Ball prices |
-| `/buy <ball> [count]` | private | Buy balls |
+| `/shop` | private | Ball and item prices |
+| `/buy <ball\|item> [count]` | private | Buy balls or items |
+| `/use <item>` | private | Apply a berry/lure effect in this channel |
 | `/daily` | private | Claim the daily bonus |
-| `/dex [filter] [detail]` | private | Pokédex overview or sprite list |
+| `/dex [filter] [detail] [grid]` | private | Pokédex summary, sprite list or 151 grid |
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
-| `/top [coins\|dex\|shinies]` | public | Server leaderboard |
+| `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
 | `/whoami` | private | Show your Harmony user ID |
 | `/help` | private | Command overview |
 | `/spawn [species]` | admin | Force a spawn |
 
 Spawn announcements and their catch/flee edits are the only ordinary public
 messages. Harmony has no prefix commands; everything else is an interaction.
+When the instance reports the `cards` capability (Harmony 1.9.9+), `/top`
+answers with a native card containing a ranking block; `/bal`, `/stats`,
+`/shop`, `/buy` and `/daily` render trainer and shop cards; the `/dex` overview
+gets a summary card (completion progress, caught/shinies, next milestone); the
+`/catch` outcome and the public caught message become catch cards (the
+animation GIF and the face sprite stay separate file parts); and spawn
+announcements use a card with the species, type emoji, rarity and remaining
+time (the artwork stays a separate file part). Older instances get
+the plain text versions. `GET /users/@me` and `READY` list the capability.
 
 ## Intentionally not implemented
 

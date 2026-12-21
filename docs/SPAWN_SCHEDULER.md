@@ -37,13 +37,16 @@ rewards live in `src/catch-service.mjs` and the `/catch` command.
   the text channels (`type: 0`) whose `category_id`/`parent_id` matches
   `GAME_CATEGORY_ID` via `GET /servers/{id}/channels`; this requires
   `HARMONY_SERVER_ID`.
-- The game zone interval defaults to 5–8 minutes (`GAME_SPAWN_MIN_MINUTES`,
+- The game zone interval defaults to 1–2 minutes (`GAME_SPAWN_MIN_MINUTES`,
   `GAME_SPAWN_MAX_MINUTES`). It ignores chat activity unless
   `GAME_REQUIRE_ACTIVITY=true`.
-- At most one game zone spawn is active at a time. This is enforced by the
-  `idx_spawns_one_active_gamezone` partial unique index, so it also holds after
-  a restart. Round-robin position is stored in the `meta` table
+- Up to `GAME_MAX_ACTIVE_SPAWNS` (default 2, maximum 4) game zone spawns can be
+  active at once. The cap is checked inside the same SQLite transaction that
+  creates the spawn, so it also holds after a restart or with overlapping
+  timers. Round-robin position is stored in the `meta` table
   (`gamezone_round_robin_next`) and survives restarts.
+- A spawn stays catchable for `SPAWN_WINDOW_SECONDS` (default 180). Overlap
+  only happens when the spawn interval is shorter than that window.
 - Game zone channels are excluded from ambient selection, and messages there
   do not arm the ambient quick spawn. Chat coins still apply.
 - An invalid category, missing server ID or a category without text channels
@@ -62,7 +65,7 @@ rewards live in `src/catch-service.mjs` and the `/catch` command.
   entry is released; the tier weights are never renormalized.
 - Roll shiny once at the configured odds (default 1/512) and persist the result
   before attempting to announce it.
-- A spawn is stored as `active` for two minutes by default. `SPAWN_WINDOW_SECONDS`
+- A spawn is stored as `active` for three minutes by default. `SPAWN_WINDOW_SECONDS`
   changes the lifetime. The per-channel partial unique index prevents two
   active spawns in the same channel.
 - The announcement contains the species, rarity, shiny marker when applicable,

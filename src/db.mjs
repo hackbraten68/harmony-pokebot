@@ -132,6 +132,64 @@ export const MIGRATIONS = [
         WHERE status = 'active' AND mode = 'gamezone';
     `,
   },
+  {
+    version: 4,
+    name: 'add_spawn_effects',
+    sql: `
+      CREATE TABLE spawn_effects (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL CHECK (scope IN ('channel', 'server')),
+        source TEXT NOT NULL CHECK (source IN ('item', 'event')),
+        channel_id TEXT,
+        item_id TEXT,
+        label TEXT NOT NULL,
+        multiplier REAL NOT NULL CHECK (multiplier > 1),
+        created_by TEXT REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        CHECK (
+          (scope = 'channel' AND channel_id IS NOT NULL) OR
+          (scope = 'server' AND channel_id IS NULL)
+        )
+      );
+      CREATE UNIQUE INDEX idx_spawn_effects_one_item_per_channel
+        ON spawn_effects(channel_id)
+        WHERE scope = 'channel' AND source = 'item';
+      CREATE INDEX idx_spawn_effects_expires
+        ON spawn_effects(expires_at);
+    `,
+  },
+  {
+    version: 5,
+    name: 'allow_multiple_active_gamezone_spawns',
+    sql: `
+      DROP INDEX idx_spawns_one_active_gamezone;
+    `,
+  },
+  {
+    version: 6,
+    name: 'add_catch_streaks',
+    sql: `
+      ALTER TABLE users
+        ADD COLUMN catch_streak INTEGER NOT NULL DEFAULT 0 CHECK (catch_streak >= 0);
+      ALTER TABLE users
+        ADD COLUMN best_catch_streak INTEGER NOT NULL DEFAULT 0 CHECK (best_catch_streak >= 0);
+    `,
+  },
+  {
+    version: 7,
+    name: 'add_daily_streaks_and_prestige',
+    sql: `
+      ALTER TABLE users
+        ADD COLUMN daily_streak INTEGER NOT NULL DEFAULT 0 CHECK (daily_streak >= 0);
+      ALTER TABLE users
+        ADD COLUMN daily_day TEXT;
+      ALTER TABLE users
+        ADD COLUMN prestige INTEGER NOT NULL DEFAULT 0 CHECK (prestige >= 0);
+      ALTER TABLE users
+        ADD COLUMN title TEXT;
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

@@ -1,4 +1,5 @@
-import { RARITIES } from './config.mjs'
+import { card } from './cards.mjs'
+import { BALLS, RARITIES } from './config.mjs'
 
 export const GEN1_STAT_KEYS = Object.freeze(['hp', 'attack', 'defense', 'special', 'speed'])
 export const CURRENT_STAT_KEYS = Object.freeze([
@@ -154,6 +155,66 @@ function spawnHeaderLines(species, shiny) {
   ]
 }
 
+const TYPE_EMOJIS = Object.freeze({
+  normal: '🐾',
+  fire: '🔥',
+  water: '💧',
+  electric: '⚡',
+  grass: '🌿',
+  ice: '❄️',
+  fighting: '🥊',
+  poison: '☠️',
+  ground: '⛰️',
+  flying: '🕊️',
+  psychic: '🔮',
+  bug: '🐛',
+  rock: '🪨',
+  ghost: '👻',
+  dragon: '🐉',
+})
+
+// Native Harmony card for the spawn announcement. The artwork stays a
+// separate file part because card media only supports users, servers and emojis.
+export function createSpawnCard(
+  species,
+  { shiny = false, prefix = '/', timeRemainingMinutes = 2 } = {},
+) {
+  if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
+  const name = pokemonDisplayName(species)
+  const minutes = Math.max(1, Math.round(timeRemainingMinutes))
+  const primaryType = Array.isArray(species.types) ? species.types[0] : null
+  const typeLabel = primaryType
+    ? primaryType.charAt(0).toUpperCase() + primaryType.slice(1)
+    : null
+  return card({
+    eyebrow: shiny ? '✨ SHINY ENCOUNTER ✨' : 'Wild encounter',
+    title: shiny ? `✨ A wild Shiny ${name} appeared! ✨` : `A wild ${name} appeared!`,
+    media: {
+      kind: 'emoji',
+      emoji: shiny ? '✨' : TYPE_EMOJIS[primaryType] ?? TYPE_EMOJIS.normal,
+    },
+    aside: { value: `${minutes} min`, label: 'Time left' },
+    blocks: [
+      ...(shiny
+        ? [{
+            kind: 'chips',
+            title: 'Rare!',
+            items: [{ text: '✨ SHINY POKÉMON', color: '#FFCB05' }],
+          }]
+        : []),
+      {
+        kind: 'stats',
+        items: [
+          { label: 'Rarity', value: RARITIES[species.rarity].label },
+          ...(typeLabel ? [{ label: 'Type', value: typeLabel }] : []),
+          ...(shiny ? [{ label: 'Shiny', value: 'Yes ✨' }] : []),
+        ],
+      },
+    ],
+    footer: `Use ${prefix}catch to throw a Poké Ball!`,
+  })
+}
+
 export function createSpawnPresentation(
   species,
   { shiny = false, prefix = '/', timeRemainingMinutes = 2 } = {},
@@ -171,7 +232,83 @@ export function createSpawnPresentation(
     isShiny: Boolean(shiny),
     artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
     content: lines.join('\n'),
+    cardPart: createSpawnCard(species, { shiny, prefix, timeRemainingMinutes }),
   }
+}
+
+// Native card for the public caught message. The face sprite cannot be card
+// media (only users, servers and emojis are), so the caller appends it as a
+// separate file part.
+export function createCaughtCard(
+  species,
+  {
+    shiny = false,
+    username,
+    ballName,
+    reward = 0,
+    firstCatch = false,
+    dexCount = null,
+    milestones = [],
+    catchStreak = 0,
+    streakBonus = 0,
+    streakItems = {},
+  } = {},
+) {
+  if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
+  const name = pokemonDisplayName(species)
+  const primaryType = Array.isArray(species.types) ? species.types[0] : null
+  const typeLabel = primaryType
+    ? primaryType.charAt(0).toUpperCase() + primaryType.slice(1)
+    : null
+  return card({
+    eyebrow: shiny ? '✨ Shiny catch!' : 'Catch successful',
+    title: shiny ? `✨ 🎉 SHINY ${name}! ✨` : `🎉 ${name}`,
+    media: { kind: 'emoji', emoji: TYPE_EMOJIS[primaryType] ?? '🎉' },
+    aside: { value: `+${reward}`, label: 'Coins' },
+    text: `Caught by ${username} with a ${ballName}`,
+    blocks: [
+      ...(shiny
+        ? [{
+            kind: 'chips',
+            title: 'Rare!',
+            items: [{ text: '✨ SHINY POKÉMON', color: '#FFCB05' }],
+          }]
+        : []),
+      {
+        kind: 'stats',
+        items: [
+          { label: 'Rarity', value: RARITIES[species.rarity].label },
+          ...(typeLabel ? [{ label: 'Type', value: typeLabel }] : []),
+          ...(shiny ? [{ label: 'Shiny', value: 'Yes ✨' }] : []),
+          { label: 'New species', value: firstCatch ? 'Yes' : 'No' },
+          ...(Number.isInteger(dexCount)
+            ? [{ label: 'Pokédex', value: `${dexCount}/151` }]
+            : []),
+          ...(catchStreak > 0
+            ? [{ label: 'Streak', value: `${catchStreak} · +${streakBonus} coins` }]
+            : []),
+        ],
+      },
+      ...(Object.keys(streakItems).length > 0
+        ? [{
+            kind: 'chips',
+            title: 'Streak rewards',
+            items: Object.entries(streakItems).map(([item, quantity]) => ({
+              text: `${quantity}× ${BALLS[item]?.name ?? item}`,
+            })),
+          }]
+        : []),
+      ...(milestones.length > 0
+        ? [{
+            kind: 'chips',
+            title: 'Milestones',
+            items: milestones.map((milestone) => ({
+              text: `🏅 ${milestone.count} species · +${milestone.coins} coins`,
+            })),
+          }]
+        : []),
+    ],
+  })
 }
 
 // Keeps the spawn story in place and replaces the timer/hint with the outcome.
@@ -204,14 +341,14 @@ export function createCaughtPresentation(
 }
 
 // A flee ends the encounter, so the message collapses to a single line
-// instead of repeating the spawn story.
-export function createFledPresentation(species, { shiny = false } = {}) {
+// instead of repeating the spawn story. The caller may supply a curated line.
+export function createFledPresentation(species, { shiny = false, line = null } = {}) {
   if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
   const name = pokemonDisplayName(species)
   return {
     isShiny: Boolean(shiny),
     artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
-    content: `💨 ${name} fled!`,
+    content: typeof line === 'string' && line.trim() !== '' ? line.trim() : `💨 ${name} fled!`,
   }
 }
 

@@ -10,7 +10,8 @@ status commands answer privately.
 New to the bot? Start with the [player guide](docs/PLAYER_GUIDE.md), then use
 [game mechanics](docs/GAME_MECHANICS.md) for the exact rules. Operators should
 read [setup](#setup), [configuration](#configuration) and
-[operations](#operations).
+[operations](#operations). Planned features are tracked in
+[`ROADMAP.md`](ROADMAP.md).
 
 ## Requirements
 
@@ -113,6 +114,7 @@ harmony-bot/
 │   ├── POKEDEX.md        # sprite assets, layout and filters
 │   ├── SERVER_TEMPLATE.md # Kanto server template for admins
 │   └── ...               # concept, catalog, spawn, catch and test details
+├── ROADMAP.md          # loose Next/Later/Someday list of planned features
 ├── pokebot-kanto-adventures.harmony-template.json # importable Harmony server
 ├── package.json        # type: module, Node >=22, start/dev/test/db:backup
 ├── scripts/
@@ -129,6 +131,11 @@ harmony-bot/
 │   ├── spawn-selection.mjs # weighted rarity, anti-repeat and shiny rolls
 │   ├── spawn-scheduler.mjs # timers, announcement, recovery and expiry
 │   ├── channel-activity.mjs # filters human text-channel messages
+│   ├── cards.mjs        # native Harmony card parts and capability check
+│   ├── items.mjs        # consumable catalog and resolution
+│   ├── item-service.mjs # atomic /use: inventory plus channel effect
+│   ├── effect-store.mjs # spawn-rate effects (channel and server scope)
+│   ├── grants.mjs       # one-time item grants for existing players
 │   ├── emoji-catalog.mjs # resolves configured ball emojis through GET /emojis
 │   ├── pokedex-assets.mjs # sprite URL mapping and detail limit
 │   ├── slash-commands.mjs # all player, game and admin commands
@@ -161,18 +168,19 @@ Run `npm test` for the database, registration, slash-command and catalog tests.
 Use `/start` once to register (200 coins + 10 Poké Balls). `/help` lists the
 commands in chat; the full player-facing walkthrough is in
 [`docs/PLAYER_GUIDE.md`](docs/PLAYER_GUIDE.md). All replies are private except
-spawn announcements, their public catch/flee edits and `/top`.
+spawn announcements and their public catch/flee edits.
 
 | Command | Visibility | Purpose |
 |---|---|---|
 | `/start` | private | Register and receive the starting kit |
 | `/bal` | private | Coins and ball inventory |
 | `/stats` | private | Catches, unique species and shinies |
-| `/shop`, `/buy <ball> [count]` | private | Prices and buying 1–100 balls |
+| `/shop`, `/buy <ball\|item> [count]` | private | Prices and buying 1–100 balls or items |
+| `/use <item>` | private | Boost spawns in this channel with a berry or lure |
 | `/daily` | private | 100 coins once per 24 h |
-| `/dex [filter] [detail]` | private | 151 overview or filtered sprite list |
+| `/dex [filter] [detail] [grid]` | private | Summary, filtered sprite list or 151 grid |
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
-| `/top [coins\|dex\|shinies]` | public | Server leaderboard |
+| `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
 | `/whoami` | private | Show your Harmony user ID |
 | `/spawn [species]` | admin | Force a spawn in the current channel |
 
@@ -185,13 +193,20 @@ The most useful overrides for a live server:
 |---|---|---|
 | `SPAWN_MODE` | `both` | `ambient`, `gamezone` or `both` |
 | `SPAWN_MIN_MINUTES` / `SPAWN_MAX_MINUTES` | `20` / `40` | Randomized interval between ambient spawn attempts |
-| `GAME_SPAWN_MIN_MINUTES` / `GAME_SPAWN_MAX_MINUTES` | `5` / `8` | Game zone interval (weekend test: `3` / `5`) |
+| `GAME_SPAWN_MIN_MINUTES` / `GAME_SPAWN_MAX_MINUTES` | `1` / `2` | Game zone interval |
 | `GAME_CHANNEL_IDS` | empty | Explicit game zone channels; wins over `GAME_CATEGORY_ID` |
 | `GAME_CATEGORY_ID` + `HARMONY_SERVER_ID` | empty | Resolve game zone text channels from a category |
 | `QUICK_SPAWN_MIN_MINUTES` / `QUICK_SPAWN_MAX_MINUTES` | `5` / `10` | One shortened attempt after inactivity; `0` disables it |
-| `SPAWN_WINDOW_SECONDS` | `120` | Catch window before the Pokémon flees |
+| `SPAWN_WINDOW_SECONDS` | `180` | Catch window before the Pokémon flees |
+| `GAME_MAX_ACTIVE_SPAWNS` | `2` | Concurrent game zone spawns (1–4) |
 | `SPAWN_CHANNELS` | empty (all visible text channels) | Optional channel-ID allow-list; `*` also means all |
 | `ANTI_REPEAT_HISTORY` | `10` | Recent species excluded from the next spawn |
+| `SAFARI_CHANNEL_IDS` | empty | Channels where Safari Zone flee lines may appear |
+| `SPAWN_EFFECT_MAX_MULTIPLIER` | `4` | Cap for item × event spawn-rate multipliers |
+| `HYPE_ENABLED` / `HYPE_MAX_MULTIPLIER` | `true` / `2` | Faster spawns while many trainers are active |
+| `HYPE_ANNOUNCEMENT_CHANNEL_ID` | empty | Channel for hype level-up cards |
+| `STREAK_COIN_STEP` / `STREAK_COIN_CAP` | `2` / `25` | Catch-streak coin bonus |
+| `DAILY_COIN_GROWTH` / `DAILY_MAX_STREAK` | `10` / `30` | Daily streak reward growth and prestige length |
 | `POKEDEX_ASSET_BASE_URL` | GitHub raw path | Host for the checked-in `assets/pokedex/` PNGs |
 | `POKEBALL_EMOJI_NAME`, `GREATBALL_EMOJI_NAME`, `ULTRABALL_EMOJI_NAME` | ball IDs | Uploaded Harmony emoji names; missing emojis fall back to text |
 | `ADMIN_USER_IDS` | empty | Harmony user IDs allowed to use `/spawn` |
@@ -224,7 +239,7 @@ Commands are registered with Harmony on startup. Slash-command replies use
 ## Spawn lifecycle
 
 The scheduler uses human activity from the last 30 minutes, waits a randomized
-20–40 minutes between attempts, and persists each spawn for two minutes. After
+20–40 minutes between attempts, and persists each spawn for three minutes. After
 a quiet period the first activity brings the next attempt forward once to 5–10
 minutes. The scheduler recovers active spawns after restart without
 reannouncing them. Rarity weights are 60/30/9/1, with a recent-species buffer

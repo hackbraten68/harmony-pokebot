@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "razz-berry",
+      "name": "Razz Berry",
+      "emoji": "🍓",
+      "aliases": ["razz"],
+      "price": 50,
+      "effect": { "kind": "spawn_rate", "multiplier": 1.5, "durationMinutes": 15 }
+    },
+    {
+      "id": "nanab-berry",
+      "name": "Nanab Berry",
+      "emoji": "🍌",
+      "aliases": ["nanab"],
+      "price": 120,
+      "effect": { "kind": "spawn_rate", "multiplier": 2, "durationMinutes": 10 }
+    },
+    {
+      "id": "lure",
+      "name": "Lure",
+      "emoji": "🎣",
+      "aliases": ["lure-module"],
+      "price": 250,
+      "effect": { "kind": "spawn_rate", "multiplier": 2.5, "durationMinutes": 20 }
+    }
+  ]
+}

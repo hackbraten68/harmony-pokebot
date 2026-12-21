@@ -129,7 +129,7 @@ test('full catch flow updates state and the spawn message exactly once', async (
     assert.match(editCalls[0][1], /A wild .* appeared!/)
     assert.match(editCalls[0][1], /Rarity: /)
 
-    assert.equal(playerStore.getBalance('user-1').coins, 275)
+    assert.equal(playerStore.getBalance('user-1').coins, 350)
     assert.equal(playerStore.getStats('user-1').uniqueSpecies, 1)
     assert.equal(database.raw.prepare('SELECT status FROM spawns WHERE id = ?').get(spawn.id).status, 'caught')
 

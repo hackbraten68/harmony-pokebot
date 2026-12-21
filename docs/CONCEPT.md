@@ -61,10 +61,10 @@ rounds.
 
 | Rarity | Spawn weight | Base catch chance | Catch reward |
 |---|---|---|---|
-| Common | 60 % | 60 % | 25 coins |
-| Uncommon | 30 % | 40 % | 50 coins |
-| Rare | 9 % | 20 % | 150 coins |
-| Legendary | 1 % | 5 % | 500 coins |
+| Common | 60 % | 60 % | 50 coins |
+| Uncommon | 30 % | 40 % | 75 coins |
+| Rare | 9 % | 20 % | 200 coins |
+| Legendary | 1 % | 5 % | 600 coins |
 
 Spawn probability is independent of catch chance. First catch of a new species
 grants a **×3 coin bonus**.
@@ -82,8 +82,9 @@ grants a **×3 coin bonus**.
   - **No active channel means no spawn.** The scheduler waits for fresh
     activity and **never catches up** missed spawns after quiet periods (no
     post-idle spawn flood).
-- At most one active spawn per channel; a **2-minute** catch window, after
-  which the Pokémon flees.
+- At most one active spawn per channel (up to two in the game zone by
+  default); a catch window of **3 minutes** by default, after which the
+  Pokémon flees.
 - `SPAWN_CHANNELS` (comma-separated channel UUIDs in `.env`) restricts where
   spawns may appear; if empty or `*`, any active text channel seen by the bot
   is eligible. The bot's Harmony installation decides which channels it can
@@ -94,7 +95,7 @@ grants a **×3 coin bonus**.
 
 **Decided: multiple throws allowed, capped at 3 throws per player per spawn.**
 
-- A spawn stays active until someone catches it or the 2-minute window expires;
+- A spawn stays active until someone catches it or the catch window expires;
   a missed throw does **not** despawn the Pokémon.
 - Each registered player may throw **at most 3 balls per spawn**, with a
   **3-second cooldown** between their throws. This keeps group encounters fun
@@ -138,7 +139,7 @@ Starting kit on `/start`: **200 coins + 10 Poké Balls**.
 | Source | Reward | Rules |
 |---|---|---|
 | Chat activity | 5 coins / message | 60 s cooldown, **daily cap** (default 150 coins/day, UTC), at least 5 non-whitespace characters |
-| `/daily` | 100 coins | 24 h cooldown |
+| `/daily` | 100 coins + streak growth | once per UTC day; milestones at 7/14/21/30, prestige at 30 |
 | Catch | 25 / 50 / 150 / 500 coins | ×3 on first catch of that species |
 | Pokédex milestones | Bonus coins / balls | One-time at 25 / 50 / 100 / 151 species |
 
@@ -278,7 +279,7 @@ meta(
   balls or double-pays rewards.
 - **Restart recovery:** on boot, the bot queries `spawns WHERE status = 'active'`.
   Spawns past `expires_at` are marked `expired`; spawns still inside their
-  2-minute window have their expiry timer re-armed for the remaining time, and
+  catch window have their expiry timer re-armed for the remaining time, and
   the spawn scheduler starts a fresh interval timer without catch-up bursts.
 - **Online backups:** instead of copying a live WAL file directly from the
   volume, backups use `backup(db, destPath)` from `node:sqlite` (SQLite's
@@ -321,15 +322,16 @@ meta(
 | `/whoami` | Show your Harmony user ID |
 | `/daily` | Claim 24 h daily coin bonus |
 | `/shop` | List available balls and prices |
-| `/buy <ball> [count]` | Purchase balls |
-| `/dex [filter] [detail]` | Pokédex progress, duplicates, shinies, mini sprites |
+| `/buy <ball\|item> [count]` | Purchase balls, berries or lures |
+| `/use <item>` | Apply a per-channel spawn-rate effect |
+| `/dex [filter] [detail] [grid]` | Pokédex progress, duplicates, shinies, mini sprites |
 
 ### Slash – public
 
 | Command | Purpose |
 |---|---|
 | `/catch [ball]` | Throw a ball at the channel's active spawn (max 3/spawn, 3 s cooldown) |
-| `/top [coins\|dex]` | Public server leaderboard |
+| `/top [coins\|dex\|shinies\|streak]` | Server leaderboard (private reply) |
 
 ### Slash – admin (`ADMIN_USER_IDS`)
 
@@ -344,6 +346,9 @@ answered ephemerally; the public result is the edited spawn message
 (`🎉 Caught by …` / `💨 … fled!`).
 
 ## Roadmap
+
+A looser, regularly updated ordering of these ideas lives in
+[`ROADMAP.md`](../ROADMAP.md).
 
 **Phase 1 – playable MVP**
 

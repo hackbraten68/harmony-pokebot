@@ -100,7 +100,9 @@ export function createCatchService({
       if (!consumed.removed) return { status: 'no_ball', ball }
 
       const rarity = game.rarities[spawn.rarity]
-      const chance = Math.min(rarity.baseCatchChance * ball.multiplier, game.maxCatchChance)
+      const chance = ball.guaranteed
+        ? 1
+        : Math.min(rarity.baseCatchChance * ball.multiplier, game.maxCatchChance)
       const rolled = sample(random)
       const caught = rolled < chance
       const species = getPokemonById(spawn.species_id)
@@ -166,13 +168,52 @@ export function createCatchService({
         milestones.push({ count: milestone.count, coins: milestoneCoins, items: milestone.items ?? {} })
       }
 
+      // Catch streak: a successful catch extends it, a flee resets it.
+      const streakRow = raw
+        .prepare('SELECT catch_streak, best_catch_streak FROM users WHERE id = ?')
+        .get(id)
+      const catchStreak = streakRow.catch_streak + 1
+      const bestCatchStreak = Math.max(streakRow.best_catch_streak, catchStreak)
+      raw
+        .prepare('UPDATE users SET catch_streak = ?, best_catch_streak = ? WHERE id = ?')
+        .run(catchStreak, bestCatchStreak, id)
+
+      const streakBonus = Math.min(
+        game.streakCoinCap ?? 25,
+        (catchStreak - 1) * (game.streakCoinStep ?? 2),
+      )
+      const streakItems = {}
+      for (const entry of game.streakRewards ?? []) {
+        if (entry.streak !== catchStreak) continue
+        streakItems[entry.item] = (streakItems[entry.item] ?? 0) + entry.quantity
+      }
+      const repeat = game.streakRepeat
+      if (
+        repeat &&
+        catchStreak % repeat.every === 0 &&
+        !(game.streakRewards ?? []).some((entry) => entry.streak === catchStreak)
+      ) {
+        streakItems[repeat.item] = (streakItems[repeat.item] ?? 0) + repeat.quantity
+      }
+      for (const [item, quantity] of Object.entries(streakItems)) {
+        raw.prepare(`INSERT INTO inventory (user_id, item, count) VALUES (?, ?, ?)
+          ON CONFLICT(user_id, item) DO UPDATE SET count = inventory.count + excluded.count`)
+          .run(id, item, quantity)
+      }
+
       const reward = firstCatch ? rarity.catchCoins * game.firstCatchMultiplier : rarity.catchCoins
+      const totalReward = reward + streakBonus
       raw
         .prepare('UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ? WHERE id = ?')
-        .run(reward, reward, id)
+        .run(totalReward, totalReward, id)
       raw
         .prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
         .run(`${event}:catch-reward`, id, reward, 'catch', at)
+      if (streakBonus > 0) {
+        raw
+          .prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
+          .run(`${event}:streak`, id, streakBonus, 'streak', at)
+      }
 
       const closed = raw
         .prepare("UPDATE spawns SET status = 'caught', caught_by = ?, caught_instance_id = ? WHERE id = ? AND status = 'active'")
@@ -188,6 +229,10 @@ export function createCatchService({
         firstCatch,
         dexCount,
         milestones,
+        catchStreak,
+        bestCatchStreak,
+        streakBonus,
+        streakItems,
         instanceId,
         username: player.username,
         channelId: channel,

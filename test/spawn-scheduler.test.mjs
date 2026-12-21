@@ -100,6 +100,10 @@ async function withScheduler(run, options = {}) {
     now: clock.now,
     setTimeoutFn: clock.setTimeoutFn,
     clearTimeoutFn: clock.clearTimeoutFn,
+    supportsCards: options.supportsCards ?? (() => false),
+    effects: options.effects ?? null,
+    hype: options.hype ?? null,
+    onFled: options.onFled ?? null,
     log: { log: () => {}, warn: () => {}, error: () => {} },
   }
   const scheduler = createSpawnScheduler(schedulerOptions)
@@ -164,9 +168,31 @@ test('announces shiny artwork through Harmony URL file parts', async () => {
       type: 'file',
       url: catalog[0].artwork.shiny,
       fileType: 'image',
-      altText: 'Artwork of bulbasaur',
+      altText: 'Shiny artwork of bulbasaur',
     })
   }, { catalog })
+})
+
+test('announces a spawn as a native card when Harmony supports cards', async () => {
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    scheduler.start()
+    await clock.advance(1_000)
+
+    assert.equal(sendCalls.length, 1)
+    const [channelId, content] = sendCalls[0]
+    assert.equal(channelId, 'channel-1')
+    assert.ok(Array.isArray(content))
+    assert.equal(content[0].type, 'card')
+    assert.equal(content[0].title, '✨ A wild Shiny Bulbasaur appeared! ✨')
+    assert.equal(content[0].media.emoji, '✨')
+    assert.deepEqual(content[0].blocks[0], {
+      kind: 'chips',
+      title: 'Rare!',
+      items: [{ text: '✨ SHINY POKÉMON', color: '#FFCB05' }],
+    })
+    assert.equal(content[0].blocks[1].kind, 'stats')
+  }, { supportsCards: () => true })
 })
 
 test('shortens the next spawn once after a quiet period without a second timer', async () => {
@@ -262,14 +288,20 @@ test('expires overdue and unannounced rows during startup without announcing the
 })
 
 test('marks the spawn message as fled when the catch window runs out', async () => {
+  const fled = []
   await withScheduler(async ({ clock, scheduler, editCalls }) => {
     await scheduler.start()
     await scheduler.spawnNow('channel-1')
     assert.equal(editCalls.length, 0)
 
     await clock.advance(120_000)
-    assert.deepEqual(editCalls, [['message-1', '💨 Bulbasaur fled!']])
-  })
+    assert.equal(editCalls.length, 1)
+    assert.equal(editCalls[0][0], 'message-1')
+    assert.match(editCalls[0][1], /Bulbasaur/)
+    assert.equal(editCalls[0][1].split('\n').length, 1, 'the flee message is a one-liner')
+    assert.equal(fled.length, 1)
+    assert.equal(fled[0].channel_id, 'channel-1')
+  }, { onFled: (spawn) => fled.push(spawn) })
 })
 
 test('prefers explicit game zone channel IDs over category discovery', async () => {
@@ -370,6 +402,88 @@ test('rotates round-robin across game zone channels and persists the cursor', as
       },
     },
   })
+})
+
+test('shortens the timer and targets a boosted channel', async () => {
+  const active = []
+  const effects = { listActiveEffects: () => active }
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    store.recordActivity('boosted', clock.now())
+    active.push({ id: 'effect-1', scope: 'channel', channel_id: 'boosted', multiplier: 2 })
+
+    await scheduler.start()
+    await clock.advance(499)
+    assert.equal(sendCalls.length, 0)
+    await clock.advance(1)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'boosted')
+  }, { effects })
+})
+
+test('a berry attracts spawns into a channel without chat activity', async () => {
+  const effects = {
+    listActiveEffects: () => [{ id: 'effect-1', scope: 'channel', channel_id: 'quiet-channel', multiplier: 2 }],
+  }
+  await withScheduler(async ({ clock, scheduler, sendCalls }) => {
+    await scheduler.start()
+    await clock.advance(500)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'quiet-channel')
+  }, { effects })
+})
+
+test('hype shortens the timer without restricting channels', async () => {
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    await scheduler.start()
+    await clock.advance(499)
+    assert.equal(sendCalls.length, 0)
+    await clock.advance(1)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'channel-1')
+  }, { hype: () => 2 })
+})
+
+test('an effect floor never slows a spawn below the base interval', async () => {
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    await scheduler.start()
+    await clock.advance(999)
+    assert.equal(sendCalls.length, 0)
+    await clock.advance(1)
+    assert.equal(sendCalls.length, 1, 'multiplier 2 with a 2x floor keeps the 1s base')
+  }, { hype: () => 2, config: { game: { spawnEffectMinAmbientMs: 2_000 } } })
+})
+
+test('server event multipliers speed up spawns without restricting channels', async () => {
+  const effects = {
+    listActiveEffects: () => [{ id: 'effect-1', scope: 'server', channel_id: null, multiplier: 2 }],
+  }
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    await scheduler.start()
+    await clock.advance(500)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'channel-1')
+  }, { effects })
+})
+
+test('pulls a pending timer forward when an effect starts', async () => {
+  const active = []
+  const effects = { listActiveEffects: () => active }
+  await withScheduler(async ({ store, clock, scheduler, sendCalls }) => {
+    store.recordActivity('channel-1', clock.now())
+    await scheduler.start()
+    await clock.advance(400)
+
+    active.push({ id: 'effect-1', scope: 'channel', channel_id: 'channel-1', multiplier: 2 })
+    scheduler.refreshSpawnTimers()
+    await clock.advance(499)
+    assert.equal(sendCalls.length, 0)
+    await clock.advance(1)
+    assert.equal(sendCalls.length, 1)
+  }, { effects })
 })
 
 test('prevents a second scheduler instance in the same process', async () => {

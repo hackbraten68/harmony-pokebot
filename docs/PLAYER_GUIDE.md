@@ -11,7 +11,7 @@ Pokédex of all 151 original species.
    user ID for admin setup.
 2. Wait for a public spawn announcement like `🌿 A wild Pikachu appeared!`.
    Spawns only happen in channels with recent human chat activity, so just
-   talking normally keeps the server alive. A spawn stays for two minutes.
+   talking normally keeps the server alive. A spawn stays for three minutes.
 3. Throw with `/catch`, `/catch poke`, `/catch great` or `/catch ultra`. You
    get up to three throws per spawn, three seconds apart. A miss does not end
    the encounter; the first hit wins the Pokémon for that thrower.
@@ -19,8 +19,7 @@ Pokédex of all 151 original species.
    with `/stats`.
 
 All slash-command replies are private. Only spawn announcements and their
-final `Caught`/`Fled` edits appear in the channel, plus the public `/top`
-leaderboard.
+final `Caught`/`Fled` edits appear in the channel.
 
 ## Balls and catching
 
@@ -41,6 +40,36 @@ every 24 hours, and normal chat messages earn 5 coins (with a cooldown and a
 daily cap). Reaching 25, 50, 100 and 151 unique species pays one-time coin and
 ball milestones.
 
+Catch streaks add a small coin bonus on every catch: `+2` per streak level, up
+to `+25`. Streak 2 pays a Poké Ball, streak 5 a Great Ball and every 10th catch
+in a row an Ultra Ball. A streak only resets when a spawn you threw at flees –
+missed throws do not break it. Check the current and best streak in `/stats`
+and the ranking in `/top streak`.
+
+While many trainers chat, the server enters **hype** and wild Pokémon appear
+faster (up to 2×). Hype never changes rarity, shiny odds or catch chances; a
+card in the trainer lounge announces each new hype level.
+
+## Daily rewards
+
+`/daily` can be claimed once per UTC day. Consecutive days build a streak: the
+coin reward grows by 10 per day, with big milestone rewards on days 7, 14, 21
+and 30. Day 30 pays a **Master Ball** (always catches), grants a prestige title
+(Streak Geek → Streak Expert → Streak Master) and doubles all later daily
+claims. Missing a day restarts the streak at 1.
+
+## Berries and lures
+
+`/shop` also lists berries and lures. Buy them with `/buy` and activate one
+with `/use <item>` in the channel where you want faster spawns. An effect
+lasts 10–20 minutes depending on the item, works in both spawn modes, and only
+one item effect can run per channel at a time – using another while one is
+active is rejected without consuming it. Server or weekend events can stack on
+top, up to a 4× total multiplier. Rarity, shiny odds and catch chances are
+unchanged.
+
+New trainers start with 2 Razz Berries and 1 Nanab Berry.
+
 ## Commands
 
 | Command | Purpose |
@@ -49,23 +78,25 @@ ball milestones.
 | `/help` | Command overview |
 | `/bal` | Coin balance and ball inventory |
 | `/stats` | Total catches, unique species, shinies |
-| `/shop` | Ball prices |
-| `/buy <ball> [count]` | Buy balls |
+| `/shop` | Ball and item prices |
+| `/buy <ball\|item> [count]` | Buy balls, berries or lures |
+| `/use <item>` | Boost spawns in this channel for a while |
 | `/daily` | Claim the daily bonus |
-| `/dex [filter] [detail]` | Private Pokédex: overview or sprite list |
+| `/dex [filter] [detail] [grid]` | Private Pokédex: summary, sprite list or 151 grid |
 | `/catch [ball]` | Throw at the active spawn |
-| `/top [coins\|dex\|shinies]` | Public leaderboard |
+| `/top [coins\|dex\|shinies\|streak]` | Server leaderboard |
 | `/whoami` | Show your user ID |
 
 Admin-only: `/spawn [species]` forces a spawn by name or National Dex number.
 
 ## Pokédex
 
-`/dex` shows all 151 species at once as a compact grid: `●` caught, `✦` shiny,
-`·` missing – followed by your caught species with counts. `/dex detail` shows
-the caught species as small face sprites, and `/dex filter:shiny`,
-`/dex filter:pikachu` or `/dex filter:25` narrows it to matching sprites (at
-most 20 per answer). `/dex` is always private.
+`/dex` summarizes your progress: counts per rarity, your caught species and
+the missing Dex numbers as ranges. `/dex grid` shows all 151 as a compact grid
+(`●` caught, `✦` shiny, `·` missing), and `/dex detail` shows the caught
+species as small face sprites. `/dex filter:shiny`, `/dex filter:pikachu` or
+`/dex filter:25` narrows it to matching sprites (at most 20 per answer).
+`/dex` is always private.
 
 ## FAQ
 

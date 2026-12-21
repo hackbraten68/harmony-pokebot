@@ -9,9 +9,14 @@ import { createSpawnStore } from './spawn-store.mjs'
 import { createSpawnScheduler } from './spawn-scheduler.mjs'
 import { createCatchService } from './catch-service.mjs'
 import { qualifiesForChatCoins, shouldTrackChannelActivity } from './channel-activity.mjs'
-import { createCaughtPresentation } from './pokemon-catalog.mjs'
+import { createCaughtCard, createCaughtPresentation } from './pokemon-catalog.mjs'
 import { createEmojiCatalog } from './emoji-catalog.mjs'
 import { createPokedexAssets } from './pokedex-assets.mjs'
+import { supportsCards } from './cards.mjs'
+import { createEffectStore } from './effect-store.mjs'
+import { createItemService } from './item-service.mjs'
+import { grantItemsOnce } from './grants.mjs'
+import { createHypeCard, createHypeTracker } from './hype.mjs'
 
 const config = loadConfig()
 const api = createApi(config)
@@ -21,9 +26,36 @@ const playerStore = createPlayerStore(database, {
   startingItems: config.game.startingItems,
 })
 const spawnStore = createSpawnStore(database)
+const effectStore = createEffectStore(database)
 const emojiCatalog = createEmojiCatalog({ api, names: config.emojiNames, log: console })
 const pokedexAssets = createPokedexAssets({ baseUrl: config.pokedexAssetBaseUrl })
-const spawnScheduler = createSpawnScheduler({ store: spawnStore, api, config })
+const starterGrant = grantItemsOnce({
+  database,
+  playerStore,
+  key: 'starter_berries_granted_v1',
+  items: config.game.starterBerries,
+})
+if (starterGrant.granted) {
+  console.log(`Granted starter berries to ${starterGrant.players} existing player(s)`)
+}
+
+const hypeTracker = createHypeTracker({
+  windowMs: config.hype.windowMs,
+  maxMultiplier: config.hype.maxMultiplier,
+})
+let announcedHypeMultiplier = 1
+
+let capabilities = new Set()
+const spawnScheduler = createSpawnScheduler({
+  store: spawnStore,
+  api,
+  config,
+  effects: effectStore,
+  hype: () => (config.hype.enabled ? hypeTracker.multiplier() : 1),
+  onFled: (spawn) => playerStore.resetStreaksForSpawn(spawn.id),
+  supportsCards: () => supportsCards(capabilities),
+})
+const itemService = createItemService({ database, playerStore, effectStore })
 const catchService = createCatchService({
   database,
   config,
@@ -31,17 +63,46 @@ const catchService = createCatchService({
   // Update the original spawn message once the catch is committed. The
   // artwork is dropped: the result text is enough. The ball's custom emoji
   // is optional; a missing image must never hold up the catch announcement.
-  onCaught: ({ messageId, username, ball, species, shiny }) => {
+  onCaught: ({
+    messageId,
+    username,
+    ball,
+    species,
+    shiny,
+    reward,
+    firstCatch,
+    dexCount,
+    milestones,
+    catchStreak,
+    streakBonus,
+    streakItems,
+  }) => {
     if (!messageId) return
     emojiCatalog
       .load()
       .then(() => {
+        const spritePart = pokedexAssets.spritePart(species, { shiny })
+        if (supportsCards(capabilities)) {
+          const caughtCard = createCaughtCard(species, {
+            shiny,
+            username,
+            ballName: ball.name,
+            reward,
+            firstCatch,
+            dexCount,
+            milestones,
+            catchStreak,
+            streakBonus,
+            streakItems,
+          })
+          if (caughtCard) return api.editMessage(messageId, [caughtCard, ...(spritePart ? [spritePart] : [])])
+        }
         const presentation = createCaughtPresentation(species, {
           shiny,
           username,
           ballName: ball.name,
           emojiPart: emojiCatalog.part(ball.id),
-          spritePart: pokedexAssets.spritePart(species, { shiny }),
+          spritePart,
         })
         if (!presentation) return
         return api.editMessage(messageId, presentation.contentParts ?? presentation.content)
@@ -56,6 +117,7 @@ const gateway = createGateway({
   ...config,
   onReady: (ready) => {
     botId = ready.bot.id
+    capabilities = new Set(Array.isArray(ready.capabilities) ? ready.capabilities : [])
     console.log(`Connected as ${ready.bot.username}`)
     api.registerCommands(SLASH_COMMANDS)
       .then(() => console.log(`Registered slash commands: ${SLASH_COMMANDS.map((c) => `/${c.name}`).join(' ')}`))
@@ -82,6 +144,8 @@ const gateway = createGateway({
           catchService,
           scheduler: spawnScheduler,
           config,
+          capabilities,
+          itemService,
         })
       } catch (err) {
         console.error(`Slash command "${d.data?.name ?? 'unknown'}" failed:`, err.message)
@@ -104,6 +168,24 @@ const gateway = createGateway({
       spawnScheduler.noteActivity(d.channel_id)
     }
     if (qualifiesForChatCoins(d, { botId, minLength: config.game.chatCoinMinLength })) {
+      if (config.hype.enabled) {
+        const hype = hypeTracker.note(d.author.id)
+        if (hype.multiplier !== announcedHypeMultiplier) {
+          const increased = hype.multiplier > announcedHypeMultiplier
+          announcedHypeMultiplier = hype.multiplier
+          if (increased) {
+            spawnScheduler.refreshSpawnTimers()
+            if (config.hype.announcementChannelId) {
+              const content = supportsCards(capabilities)
+                ? [createHypeCard(hype)]
+                : `🔥 Hype level up! ${hype.activeUsers} trainers active · spawns ${hype.multiplier}× faster`
+              api
+                .sendMessage(config.hype.announcementChannelId, content)
+                .catch((err) => console.error('Failed to announce hype:', err.message))
+            }
+          }
+        }
+      }
       try {
         playerStore.awardChatCoins({
           userId: d.author.id,

@@ -72,7 +72,11 @@ export function createSpawnStore(database) {
     return readHistory(raw, limit)
   }
 
-  function createSpawn(spawn, historyLimit = 10, { roundRobinNext = null } = {}) {
+  function createSpawn(
+    spawn,
+    historyLimit = 10,
+    { roundRobinNext = null, maxActiveGameZoneSpawns = 1 } = {},
+  ) {
     if (!spawn || typeof spawn !== 'object') throw new TypeError('spawn must be an object')
     const id = assertText(spawn.id, 'spawn ID')
     const channelId = assertText(spawn.channelId, 'channel ID')
@@ -88,16 +92,21 @@ export function createSpawnStore(database) {
       throw new TypeError('history limit must be a non-negative integer')
     }
     const nextCursor = roundRobinNext === null ? null : assertText(roundRobinNext, 'round robin next channel')
+    if (!Number.isSafeInteger(maxActiveGameZoneSpawns) || maxActiveGameZoneSpawns < 1) {
+      throw new TypeError('maxActiveGameZoneSpawns must be a positive integer')
+    }
 
     return transaction(() => {
       const existing = raw.prepare(`SELECT * FROM spawns
         WHERE channel_id = ? AND status = 'active'`).get(channelId)
       if (existing) return { created: false, spawn: existing }
       if (mode === 'gamezone') {
-        const activeGameZoneSpawn = raw.prepare(
-          "SELECT * FROM spawns WHERE status = 'active' AND mode = 'gamezone' LIMIT 1",
-        ).get()
-        if (activeGameZoneSpawn) return { created: false, spawn: activeGameZoneSpawn }
+        const activeGameZoneSpawns = raw.prepare(
+          "SELECT * FROM spawns WHERE status = 'active' AND mode = 'gamezone' ORDER BY spawned_at, id",
+        ).all()
+        if (activeGameZoneSpawns.length >= maxActiveGameZoneSpawns) {
+          return { created: false, spawn: activeGameZoneSpawns[0] }
+        }
       }
 
       raw.prepare(`INSERT INTO spawns

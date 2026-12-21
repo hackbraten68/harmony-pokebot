@@ -35,8 +35,8 @@ test('configures a shortened first spawn after inactivity and allows disabling i
 
 test('configures the game zone spawn interval separately from ambient spawns', () => {
   const defaults = createGameConfig({})
-  assert.equal(defaults.gameZoneSpawnMinMs, 5 * 60_000)
-  assert.equal(defaults.gameZoneSpawnMaxMs, 8 * 60_000)
+  assert.equal(defaults.gameZoneSpawnMinMs, 60_000)
+  assert.equal(defaults.gameZoneSpawnMaxMs, 2 * 60_000)
 
   const weekend = createGameConfig({ GAME_SPAWN_MIN_MINUTES: '3', GAME_SPAWN_MAX_MINUTES: '5' })
   assert.equal(weekend.gameZoneSpawnMinMs, 3 * 60_000)
@@ -110,12 +110,22 @@ test('SPAWN_CHANNELS=* opts into server-wide spawns and an empty list means all 
   assert.deepEqual(loadConfig(base).spawnChannels, [])
 })
 
+test('parses Safari Zone channel IDs for flee lines', () => {
+  const base = { HARMONY_URL: 'https://harmony.example.com', HARMONY_BOT_TOKEN: 'token' }
+  assert.deepEqual(loadConfig(base).safariChannelIds, [])
+  assert.deepEqual(
+    loadConfig({ ...base, SAFARI_CHANNEL_IDS: 'safari-1, safari-2' }).safariChannelIds,
+    ['safari-1', 'safari-2'],
+  )
+})
+
 test('ball emoji names default to ball ids and can be overridden', () => {
   const base = { HARMONY_URL: 'https://harmony.example.com', HARMONY_BOT_TOKEN: 'token' }
   assert.deepEqual(loadConfig(base).emojiNames, {
     pokeball: 'pokeball',
     greatball: 'greatball',
     ultraball: 'ultraball',
+    masterball: 'masterball',
   })
   assert.equal(
     loadConfig({ ...base, GREATBALL_EMOJI_NAME: 'superball' }).emojiNames.greatball,

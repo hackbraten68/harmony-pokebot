@@ -1,17 +1,24 @@
 // Slash commands use Harmony interactions. Every command answers ephemerally;
 // public spawn/catch/flee events update the channel's spawn message directly.
 
+import { card, supportsCards } from './cards.mjs'
 import { formatCatchResult } from './catch-service.mjs'
-import { BALLS, DEFAULT_CATCH_ANIMATION_URLS, resolveBall } from './config.mjs'
+import { BALLS, DEFAULT_CATCH_ANIMATION_URLS, RARITIES, resolveBall } from './config.mjs'
+import { ITEM_CHOICES, listItems, resolveItem } from './items.mjs'
 import { getPokemonById, POKEMON_SPECIES } from './pokemon.mjs'
 import { pokemonDisplayName } from './pokemon-catalog.mjs'
 import { createPokedexAssets, POKEDEX_DETAIL_LIMIT } from './pokedex-assets.mjs'
 
-const BALL_CHOICES = Object.freeze([
+const PURCHASABLE_BALL_CHOICES = Object.freeze([
   Object.freeze({ name: 'Poké Ball', value: 'pokeball' }),
   Object.freeze({ name: 'Great Ball', value: 'greatball' }),
   Object.freeze({ name: 'Ultra Ball', value: 'ultraball' }),
 ])
+const CATCH_BALL_CHOICES = Object.freeze([
+  ...PURCHASABLE_BALL_CHOICES,
+  Object.freeze({ name: 'Master Ball', value: 'masterball' }),
+])
+const SHOP_CHOICES = Object.freeze([...PURCHASABLE_BALL_CHOICES, ...ITEM_CHOICES])
 
 export const SLASH_COMMANDS = Object.freeze([
   Object.freeze({
@@ -41,7 +48,7 @@ export const SLASH_COMMANDS = Object.freeze([
         name: 'ball',
         description: 'Ball to throw (default: Poké Ball)',
         required: false,
-        choices: BALL_CHOICES,
+        choices: CATCH_BALL_CHOICES,
       }),
     ]),
     required_permissions: Object.freeze([]),
@@ -54,20 +61,34 @@ export const SLASH_COMMANDS = Object.freeze([
   }),
   Object.freeze({
     name: 'buy',
-    description: 'Buy Poké Balls with your coins',
+    description: 'Buy Poké Balls or items with your coins',
     options: Object.freeze([
       Object.freeze({
         type: 3,
-        name: 'ball',
-        description: 'Ball to buy',
+        name: 'item',
+        description: 'Ball or item to buy',
         required: true,
-        choices: BALL_CHOICES,
+        choices: SHOP_CHOICES,
       }),
       Object.freeze({
         type: 4,
         name: 'count',
         description: 'How many to buy (default 1)',
         required: false,
+      }),
+    ]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
+    name: 'use',
+    description: 'Use a berry or lure to boost spawns in this channel',
+    options: Object.freeze([
+      Object.freeze({
+        type: 3,
+        name: 'item',
+        description: 'Item to use',
+        required: true,
+        choices: ITEM_CHOICES,
       }),
     ]),
     required_permissions: Object.freeze([]),
@@ -91,7 +112,13 @@ export const SLASH_COMMANDS = Object.freeze([
       Object.freeze({
         type: 5,
         name: 'detail',
-        description: 'Show sprites instead of the 151 overview',
+        description: 'Show sprites instead of the summary',
+        required: false,
+      }),
+      Object.freeze({
+        type: 5,
+        name: 'grid',
+        description: 'Show the 151-species grid',
         required: false,
       }),
     ]),
@@ -123,6 +150,7 @@ export const SLASH_COMMANDS = Object.freeze([
           Object.freeze({ name: 'Coins', value: 'coins' }),
           Object.freeze({ name: 'Pokédex', value: 'dex' }),
           Object.freeze({ name: 'Shinies', value: 'shinies' }),
+          Object.freeze({ name: 'Catch streak', value: 'streak' }),
         ]),
       }),
     ]),
@@ -172,9 +200,100 @@ function ballLines(inventory = {}, balls = BALLS) {
   return Object.values(balls).map((ball) => `${ball.name}: ${inventory[ball.id] ?? 0}`)
 }
 
+function ballStatItems(inventory = {}, balls = BALLS) {
+  return Object.values(balls).map((ball) => ({
+    label: ball.name,
+    value: String(inventory[ball.id] ?? 0),
+  }))
+}
+
+// "001–005, 007, 009–012" for sorted Dex IDs, capped with an ellipsis.
+function formatDexRanges(ids, limit = 10) {
+  const pad = (id) => String(id).padStart(3, '0')
+  const ranges = []
+  let start = null
+  let previous = null
+  const flush = () => {
+    if (start === null) return
+    ranges.push(start === previous ? pad(start) : `${pad(start)}–${pad(previous)}`)
+  }
+  for (const id of ids) {
+    if (start === null) {
+      start = id
+    } else if (id !== previous + 1) {
+      flush()
+      start = id
+    }
+    previous = id
+  }
+  flush()
+  const shown = ranges.slice(0, limit)
+  if (ranges.length > limit) shown.push('…')
+  return shown.join(', ')
+}
+
+// Native card for /catch outcomes that carry useful numbers. Other statuses
+// (cooldown, missing ball, no spawn, …) stay plain text.
+function createCatchCard(result) {
+  if (!result || typeof result !== 'object') return null
+  const name = result.species ? pokemonDisplayName(result.species) : 'Pokémon'
+
+  if (result.status === 'caught') {
+    const milestones = result.milestones ?? []
+    return card({
+      eyebrow: 'Catch successful',
+      title: `🎉 ${name}${result.shiny ? ' ✨' : ''}`,
+      media: { kind: 'emoji', emoji: '🎉' },
+      aside: { value: `+${result.reward}`, label: 'Coins' },
+      blocks: [
+        {
+          kind: 'stats',
+          items: [
+            { label: 'Ball', value: result.ball?.name ?? 'Ball' },
+            { label: 'New species', value: result.firstCatch ? 'Yes' : 'No' },
+            ...(Number.isInteger(result.dexCount)
+              ? [{ label: 'Pokédex', value: `${result.dexCount}/151` }]
+              : []),
+          ],
+        },
+        ...(milestones.length > 0
+          ? [{
+              kind: 'chips',
+              title: 'Milestones',
+              items: milestones.map((milestone) => ({
+                text: `🏅 ${milestone.count} species · +${milestone.coins} coins`,
+              })),
+            }]
+          : []),
+      ],
+      footer: 'Check /dex for your collection',
+    })
+  }
+
+  if (result.status === 'miss') {
+    return card({
+      eyebrow: 'Catch failed',
+      title: `💨 ${name} broke free!`,
+      media: { kind: 'emoji', emoji: '💨' },
+      blocks: [
+        {
+          kind: 'stats',
+          items: [
+            { label: 'Ball', value: result.ball?.name ?? 'Ball' },
+            { label: 'Throws left', value: String(result.maxThrows - result.throwNumber) },
+          ],
+        },
+      ],
+      footer: 'Try again with /catch',
+    })
+  }
+
+  return null
+}
+
 export function executeSlashCommand(
   interaction,
-  { playerStore, catchService, scheduler, config } = {},
+  { playerStore, catchService, scheduler, config, capabilities, itemService } = {},
 ) {
   const commandName = interaction?.data?.name
   const user = interaction?.user
@@ -194,19 +313,69 @@ export function executeSlashCommand(
   if (commandName === 'bal') {
     const player = playerStore.getBalance(user.id)
     if (!player) return unregisteredMessage()
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: 'Trainer wallet',
+          title: `💰 ${user.username}`,
+          media: { kind: 'user', user: user.id },
+          blocks: [
+            {
+              kind: 'stats',
+              items: [
+                { label: 'Coins', value: String(player.coins) },
+                ...ballStatItems(player.inventory, config?.game?.balls),
+              ],
+            },
+          ],
+          footer: 'Buy more balls with /shop and /buy',
+        }),
+      ]
+    }
     return [`Coins: ${player.coins}`, ...ballLines(player.inventory, config?.game?.balls)].join('\n')
   }
 
   if (commandName === 'shop') {
     const balls = config?.game?.balls ?? BALLS
+    const items = listItems()
     const player = playerStore.getBalance(user.id)
     if (!player) return unregisteredMessage()
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: 'Poké Ball Shop',
+          title: '🛒 Shop',
+          media: { kind: 'emoji', emoji: '🛒' },
+          blocks: [
+            {
+              kind: 'stats',
+              items: [
+                ...Object.values(balls)
+                  .filter((ball) => ball.purchasable !== false)
+                  .map((ball) => ({
+                    label: ball.name,
+                    value: `${ball.price} coins`,
+                  })),
+                ...items.map((item) => ({
+                  label: `${item.emoji} ${item.name}`,
+                  value: `${item.price} coins`,
+                })),
+              ],
+            },
+          ],
+          footer: `Your coins: ${player.coins} · buy with /buy <item> [count]`,
+        }),
+      ]
+    }
     return [
       '🛒 Poké Ball Shop',
-      ...Object.values(balls).map((ball) => `${ball.name} – ${ball.price} coins`),
+      ...Object.values(balls)
+        .filter((ball) => ball.purchasable !== false)
+        .map((ball) => `${ball.name} – ${ball.price} coins`),
+      ...items.map((item) => `${item.name} – ${item.price} coins`),
       '',
       `Your coins: ${player.coins}`,
-      'Use /buy <ball> [count] to purchase.',
+      'Use /buy <item> [count] to purchase.',
     ].join('\n')
   }
 
@@ -214,9 +383,11 @@ export function executeSlashCommand(
     const player = playerStore.getBalance(user.id)
     if (!player) return unregisteredMessage()
     const balls = config?.game?.balls ?? BALLS
-    const chosen = resolveBall(optionValue(interaction, 'ball'))
-    const ball = chosen ? balls[chosen.id] ?? chosen : null
-    if (!ball) return 'Unknown ball. Choose Poké Ball, Great Ball or Ultra Ball.'
+    const chosenBall = resolveBall(optionValue(interaction, 'item'))
+    const chosenItem = chosenBall ? null : resolveItem(optionValue(interaction, 'item'))
+    const product = chosenBall ? balls[chosenBall.id] ?? chosenBall : chosenItem
+    if (!product) return 'Unknown item. Choose a Poké Ball, berry or lure.'
+    if (product.purchasable === false) return 'That ball is not for sale.'
 
     const maxQuantity = config?.game?.maxBuyQuantity ?? 100
     const rawCount = optionValue(interaction, 'count')
@@ -227,28 +398,122 @@ export function executeSlashCommand(
 
     const result = playerStore.purchaseItems({
       userId: user.id,
-      item: ball.id,
+      item: product.id,
       quantity,
-      unitPrice: ball.price,
+      unitPrice: product.price,
       eventId: `${interaction.id}:buy`,
     })
     if (result.duplicate) return 'That purchase was already processed.'
     if (result.insufficientCoins) {
-      return `You need ${result.cost} coins for ${quantity}× ${ball.name}, but you have ${result.coins}.`
+      return `You need ${result.cost} coins for ${quantity}× ${product.name}, but you have ${result.coins}.`
     }
-    return `Bought ${quantity}× ${ball.name} for ${result.cost} coins. You now have ${result.inventory} and ${result.coins} coins left.`
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: 'Purchase complete',
+          title: `✅ ${quantity}× ${product.name}`,
+          media: { kind: 'emoji', emoji: '🎒' },
+          aside: { value: `-${result.cost}`, label: 'Coins' },
+          blocks: [
+            {
+              kind: 'stats',
+              items: [
+                { label: product.name, value: String(result.inventory) },
+                { label: 'Coins left', value: String(result.coins) },
+              ],
+            },
+          ],
+          footer: chosenBall ? 'Use /catch to throw it' : 'Use /use to activate it here',
+        }),
+      ]
+    }
+    return `Bought ${quantity}× ${product.name} for ${result.cost} coins. You now have ${result.inventory} and ${result.coins} coins left.`
+  }
+
+  if (commandName === 'use') {
+    const player = playerStore.getBalance(user.id)
+    if (!player) return unregisteredMessage()
+    if (!itemService) return 'Items are not available right now.'
+    const result = itemService.useItem({
+      userId: user.id,
+      channelId: interaction.channel_id,
+      itemInput: optionValue(interaction, 'item'),
+      eventId: interaction.id,
+    })
+    scheduler?.refreshSpawnTimers?.()
+
+    const remaining = (effect) => {
+      const ms = Math.max(0, Date.parse(effect.expires_at) - Date.now())
+      return `${Math.max(1, Math.ceil(ms / 60_000))} min`
+    }
+    if (result.status === 'unknown_item') return 'Unknown item. Check /shop.'
+    if (result.status === 'not_usable') return `${result.item.name} cannot be used here.`
+    if (result.status === 'duplicate') return 'That item use was already processed.'
+    if (result.status === 'effect_active') {
+      return `An effect is already active in this channel (${remaining(result.effect)} left).`
+    }
+    if (result.status === 'no_item') return `You have no ${result.item.name}. Buy one with /buy.`
+    if (result.status !== 'used') return 'The item could not be used.'
+
+    const { item, effect } = result
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: 'Item used',
+          title: `${item.emoji} ${item.name}`,
+          media: { kind: 'emoji', emoji: item.emoji },
+          aside: { value: `×${effect.multiplier}`, label: 'Spawns' },
+          blocks: [
+            {
+              kind: 'stats',
+              items: [
+                { label: 'Duration', value: `${item.effect.durationMinutes} min` },
+                { label: 'Expires in', value: remaining(effect) },
+              ],
+            },
+          ],
+          footer: 'Spawns in this channel are faster while the effect lasts',
+        }),
+      ]
+    }
+    return `${item.emoji} ${item.name} used! Spawns ×${effect.multiplier} for ${item.effect.durationMinutes} min in this channel.`
   }
 
   if (commandName === 'stats') {
     const stats = playerStore.getStats(user.id)
     if (!stats) return unregisteredMessage()
     const wallet = playerStore.getBalance(user.id)
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: 'Trainer profile',
+          title: `📊 ${user.username}`,
+          media: { kind: 'user', user: user.id },
+          blocks: [
+            {
+              kind: 'stats',
+              items: [
+                { label: 'Coins', value: String(stats.coins) },
+                ...ballStatItems(wallet?.inventory, config?.game?.balls),
+                { label: 'Caught', value: String(stats.totalCaught) },
+                { label: 'Unique species', value: `${stats.uniqueSpecies}/151` },
+                { label: 'Shiny', value: String(stats.shinyCount) },
+                { label: 'Streak', value: String(stats.catchStreak) },
+                { label: 'Best streak', value: String(stats.bestCatchStreak) },
+              ],
+            },
+          ],
+          footer: 'Use /dex to see your Pokédex',
+        }),
+      ]
+    }
     return [
       `Coins: ${stats.coins}`,
       ...ballLines(wallet?.inventory, config?.game?.balls),
       `Pokémon caught: ${stats.totalCaught}`,
       `Unique species: ${stats.uniqueSpecies}/151`,
       `Shiny Pokémon: ${stats.shinyCount}`,
+      `Catch streak: ${stats.catchStreak} (best ${stats.bestCatchStreak})`,
     ].join('\n')
   }
 
@@ -258,17 +523,74 @@ export function executeSlashCommand(
     const result = playerStore.claimDaily({
       userId: user.id,
       reward: config?.game?.dailyRewardCoins ?? 100,
-      cooldownMs: config?.game?.dailyCooldownMs ?? 24 * 3_600_000,
       eventId: `${interaction.id}:daily`,
+      coinGrowth: config?.game?.dailyCoinGrowth ?? 10,
+      maxStreak: config?.game?.dailyMaxStreak ?? 30,
+      streakRewards: config?.game?.dailyStreakRewards ?? [],
+      prestigeTitles: config?.game?.dailyPrestigeTitles ?? [],
+      prestigeMultiplier: config?.game?.dailyPrestigeMultiplier ?? 2,
     })
     if (result.duplicate) return 'That daily reward was already processed.'
     if (!result.claimed) {
       const totalMinutes = Math.ceil(result.waitMs / 60_000)
       const hours = Math.floor(totalMinutes / 60)
       const minutes = totalMinutes % 60
-      return `Daily reward already claimed. Come back in ${hours}h ${minutes}m.`
+      if (supportsCards(capabilities)) {
+        return [
+          card({
+            eyebrow: 'Daily reward',
+            title: '⏳ Already claimed',
+            media: { kind: 'user', user: user.id },
+            blocks: [
+              {
+                kind: 'stats',
+                items: [
+                  { label: 'Come back in', value: `${hours}h ${minutes}m` },
+                  ...(result.streak > 0 ? [{ label: 'Streak', value: `${result.streak} days` }] : []),
+                ],
+              },
+            ],
+            footer: 'Claim again with /daily',
+          }),
+        ]
+      }
+      return `Daily reward already claimed. Come back in ${hours}h ${minutes}m.${
+        result.streak > 0 ? ` Streak: ${result.streak} days.` : ''
+      }`
     }
-    return `🎁 Daily reward: +${result.reward} coins. Balance: ${result.coins} coins.`
+
+    const rewardItems = Object.entries(result.items ?? {}).map(
+      ([item, quantity]) => `${quantity}× ${BALLS[item]?.name ?? item}`,
+    )
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: 'Daily reward',
+          title: result.reset ? `🏆 Prestige ${result.prestige}!` : '🎁 Daily reward',
+          media: { kind: 'user', user: user.id },
+          aside: { value: `+${result.reward}`, label: 'Coins' },
+          blocks: [
+            {
+              kind: 'stats',
+              items: [
+                { label: 'Streak', value: `${result.streak} days` },
+                { label: 'Balance', value: String(result.coins) },
+                ...(result.title ? [{ label: 'Title', value: result.title }] : []),
+              ],
+            },
+            ...(rewardItems.length > 0
+              ? [{ kind: 'chips', title: `Day ${result.milestoneDay}`, items: rewardItems.map((text) => ({ text })) }]
+              : []),
+          ],
+          footer: result.reset ? 'Your next streak starts tomorrow' : 'Come back tomorrow',
+        }),
+      ]
+    }
+    const extras = [
+      ...(rewardItems.length > 0 ? [` Day ${result.milestoneDay} milestone: ${rewardItems.join(', ')}.`] : []),
+      ...(result.reset ? [` Prestige ${result.prestige}! New title: ${result.title}.`] : []),
+    ].join('')
+    return `🎁 Daily reward: +${result.reward} coins (streak ${result.streak}). Balance: ${result.coins} coins.${extras}`
   }
 
   if (commandName === 'dex') {
@@ -279,11 +601,26 @@ export function executeSlashCommand(
     const bySpeciesId = new Map(rows.map((row) => [row.species_id, row]))
     const filterRaw = optionValue(interaction, 'filter')
     const filter = typeof filterRaw === 'string' ? filterRaw.trim().toLowerCase() : ''
+    const wantsGrid = optionFlag(interaction, 'grid')
     const wantsDetail = optionFlag(interaction, 'detail') || filter !== ''
 
-    if (!wantsDetail) {
-      const caught = POKEMON_SPECIES.filter((species) => bySpeciesId.has(species.id))
-      const shinyCount = caught.filter((species) => bySpeciesId.get(species.id).shiny > 0).length
+    const caught = POKEMON_SPECIES.filter((species) => bySpeciesId.has(species.id))
+    const shinyCount = caught.filter((species) => bySpeciesId.get(species.id).shiny > 0).length
+    const totalCaught = caught.reduce(
+      (sum, species) => sum + (bySpeciesId.get(species.id)?.caught ?? 0),
+      0,
+    )
+    const rarityItems = Object.values(config?.game?.rarities ?? RARITIES).map((tier) => {
+      const tierSpecies = POKEMON_SPECIES.filter((species) => species.rarity === tier.id)
+      const owned = tierSpecies.filter((species) => bySpeciesId.has(species.id)).length
+      return { label: tier.label, value: `${owned}/${tierSpecies.length}` }
+    })
+    const missingText = formatDexRanges(
+      POKEMON_SPECIES.filter((species) => !bySpeciesId.has(species.id)).map((species) => species.id),
+      10,
+    )
+
+    if (!wantsDetail && wantsGrid) {
       const cells = POKEMON_SPECIES.map((species) => {
         const entry = bySpeciesId.get(species.id)
         const marker = entry ? (entry.shiny > 0 ? '✦' : '●') : '·'
@@ -293,25 +630,90 @@ export function executeSlashCommand(
       for (let index = 0; index < cells.length; index += 15) {
         grid.push(cells.slice(index, index + 15).join(' '))
       }
+      const gridText = ['```', ...grid, '```'].join('\n')
+
+      if (!supportsCards(capabilities)) {
+        return [`📖 Pokédex grid: ${rows.length}/151 species`, '', gridText].join('\n')
+      }
+      return [
+        card({
+          eyebrow: 'Dex grid',
+          title: '🗺️ All 151',
+          media: { kind: 'emoji', emoji: '🗺️' },
+          aside: { value: `${rows.length}/151`, label: 'Caught' },
+          blocks: [
+            { kind: 'progress', value: rows.length / 151 },
+            {
+              kind: 'chips',
+              title: 'Legend',
+              items: [{ text: '● caught' }, { text: '✦ shiny' }, { text: '· missing' }],
+            },
+          ],
+          footer: 'Summary: /dex · Sprites: /dex detail',
+        }),
+        { type: 'text', text: gridText },
+      ]
+    }
+
+    if (!wantsDetail) {
       const caughtLines = caught.slice(0, 40).map((species) => {
         const entry = bySpeciesId.get(species.id)
         const shiny = entry.shiny > 0 ? ' ✨' : ''
         return `#${String(species.id).padStart(3, '0')} ${pokemonDisplayName(species)} ×${entry.caught}${shiny}`
       })
       if (caught.length > 40) caughtLines.push(`…and ${caught.length - 40} more`)
-      return [
-        `📖 Pokédex: ${rows.length}/151 species · ✦ ${shinyCount} shiny`,
-        '',
-        '```',
-        ...grid,
-        '```',
-        '',
-        '● caught  ✦ shiny  · missing',
-        '',
+      const detailLines = [
         `Caught: ${caughtLines.join(', ')}`,
-        '',
-        'Sprite pages: /dex detail · filters: /dex filter:shiny',
-      ].join('\n')
+        ...(missingText ? [`Missing: ${missingText}`] : []),
+      ]
+
+      if (!supportsCards(capabilities)) {
+        return [
+          `📖 Pokédex: ${rows.length}/151 species · ✦ ${shinyCount} shiny`,
+          '',
+          ...rarityItems.map((item) => `${item.label}: ${item.value}`),
+          '',
+          ...detailLines,
+          '',
+          'Grid: /dex grid · Sprites: /dex detail · Filters: /dex filter:shiny',
+        ].join('\n')
+      }
+
+      const nextMilestone = (config?.game?.milestones ?? []).find(
+        (milestone) => milestone.count > rows.length,
+      )
+      const milestoneChips = nextMilestone
+        ? [{
+            kind: 'chips',
+            title: 'Next milestone',
+            items: [{ text: `🏅 ${nextMilestone.count} species · +${nextMilestone.coins} coins` }],
+          }]
+        : rows.length >= 151
+          ? [{ kind: 'chips', title: 'Milestone', items: [{ text: '🏆 All 151 caught!' }] }]
+          : []
+
+      return [
+        card({
+          eyebrow: 'Pokédex',
+          title: `📖 ${rows.length}/151 species`,
+          media: { kind: 'emoji', emoji: '📖' },
+          aside: { value: `${Math.floor((rows.length / 151) * 100)}%`, label: 'Complete' },
+          blocks: [
+            { kind: 'progress', value: rows.length / 151, start: `${rows.length} caught`, end: '151' },
+            {
+              kind: 'stats',
+              items: [
+                { label: 'Caught', value: String(totalCaught) },
+                { label: 'Shiny', value: String(shinyCount) },
+              ],
+            },
+            { kind: 'stats', items: rarityItems },
+            ...milestoneChips,
+          ],
+          footer: 'Grid: /dex grid · Sprites: /dex detail',
+        }),
+        { type: 'text', text: detailLines.join('\n') },
+      ]
     }
 
     let speciesList = [...POKEMON_SPECIES]
@@ -374,16 +776,20 @@ export function executeSlashCommand(
       result?.status === 'caught' ? animations?.success
         : result?.status === 'miss' ? animations?.fail
           : null
-    if (!animationUrl) return text
-
     const altText =
-      result.status === 'caught'
+      result?.status === 'caught'
         ? 'Successful Poké Ball capture animation'
         : 'Failed Poké Ball capture animation'
-    return [
-      { type: 'text', text },
-      { type: 'file', url: animationUrl, fileType: 'image', altText },
-    ]
+    const animationPart = animationUrl
+      ? { type: 'file', url: animationUrl, fileType: 'image', altText }
+      : null
+
+    if (supportsCards(capabilities)) {
+      const catchCard = createCatchCard(result)
+      if (catchCard) return [catchCard, ...(animationPart ? [animationPart] : [])]
+    }
+    if (!animationPart) return text
+    return [{ type: 'text', text }, animationPart]
   }
 
   if (commandName === 'spawn') {
@@ -411,11 +817,36 @@ export function executeSlashCommand(
   }
 
   if (commandName === 'top') {
-    const boards = { coins: 'Coins', dex: 'Pokédex', shinies: 'Shinies' }
+    const boards = { coins: 'Coins', dex: 'Pokédex', shinies: 'Shinies', streak: 'Catch streak' }
     const requested = optionValue(interaction, 'board')
     const board = typeof requested === 'string' && requested in boards ? requested : 'coins'
     const rows = playerStore.getLeaderboard(board, 10)
     if (rows.length === 0) return 'No players yet – use /start to join!'
+
+    if (supportsCards(capabilities)) {
+      const leader = rows[0].value
+      return [
+        card({
+          eyebrow: 'Server leaderboard',
+          title: `🏆 ${boards[board]}`,
+          blocks: [
+            {
+              kind: 'ranking',
+              items: rows.map((row, index) => ({
+                rank: index + 1,
+                name: row.username,
+                value: board === 'dex' ? `${row.value}/151` : String(row.value),
+                progress: board === 'dex'
+                  ? Math.min(1, row.value / 151)
+                  : leader > 0 ? row.value / leader : 0,
+              })),
+            },
+          ],
+          footer: 'Switch boards with /top board:<coins|dex|shinies>',
+        }),
+      ]
+    }
+
     const lines = rows.map((row, index) => `${index + 1}. ${row.username} – ${row.value}`)
     return [`🏆 Leaderboard – ${boards[board]}`, ...lines].join('\n')
   }
@@ -430,9 +861,10 @@ export function executeSlashCommand(
       '/bal – coins and ball inventory',
       '/stats – collection statistics',
       '/shop – ball prices',
-      '/buy <ball> [count] – buy Poké Balls',
+      '/buy <ball|item> [count] – buy Poké Balls, berries or lures',
+      '/use <item> – boost spawns in this channel for a while',
       '/daily – claim your daily coin bonus',
-      '/dex [filter] [detail] – 151 overview or filtered sprite list, duplicates and shinies',
+      '/dex [filter] [detail] [grid] – summary, 151 grid or filtered sprite list, shinies',
       '/catch [ball] – throw at the active spawn',
       '/top [coins|dex|shinies] – server leaderboard',
       '/whoami – your Harmony user ID',

@@ -69,9 +69,9 @@ Welcome: rules + message, acceptance required
    ```env
    SPAWN_MODE=gamezone
    GAME_CHANNEL_IDS=<pallet-town>,<viridian-forest>,<mt-moon>,<pokemon-tower>,<sea-routes>,<safari-zone>
-   GAME_SPAWN_MIN_MINUTES=5
-   GAME_SPAWN_MAX_MINUTES=8
-   GAME_MAX_ACTIVE_SPAWNS=1
+   GAME_SPAWN_MIN_MINUTES=1
+   GAME_SPAWN_MAX_MINUTES=2
+   GAME_MAX_ACTIVE_SPAWNS=2
    GAME_ROTATION=round-robin
    GAME_REQUIRE_ACTIVITY=false
    ```

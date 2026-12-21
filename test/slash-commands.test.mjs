@@ -27,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'daily', 'dex', 'spawn', 'top', 'whoami', 'help'],
+    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -53,6 +53,75 @@ test('/start registers once and does not grant starting resources twice', () => 
   })
 })
 
+test('/use consumes an item and refreshes spawn timers', () => {
+  withStore(({ store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const calls = []
+    let refreshed = 0
+    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString()
+    let next = {
+      status: 'used',
+      item: { id: 'razz-berry', name: 'Razz Berry', emoji: '🍓', effect: { durationMinutes: 15 } },
+      effect: { multiplier: 1.5, expires_at: expiresAt },
+    }
+    const itemService = { useItem: (input) => { calls.push(input); return next } }
+    const scheduler = { refreshSpawnTimers: () => { refreshed += 1 } }
+    const dependencies = {
+      playerStore: store,
+      itemService,
+      scheduler,
+      capabilities: new Set(['cards']),
+    }
+
+    const reply = executeSlashCommand(
+      interaction('use', undefined, [{ name: 'item', type: 3, value: 'razz-berry' }]),
+      dependencies,
+    )
+    assert.equal(reply[0].type, 'card')
+    assert.equal(reply[0].title, '🍓 Razz Berry')
+    assert.equal(reply[0].aside.value, '×1.5')
+    assert.equal(refreshed, 1)
+    assert.deepEqual(calls[0], {
+      userId: 'user-1',
+      channelId: 'channel-1',
+      itemInput: 'razz-berry',
+      eventId: 'interaction-1',
+    })
+
+    next = { status: 'effect_active', effect: { expires_at: expiresAt } }
+    assert.match(
+      executeSlashCommand(
+        interaction('use', undefined, [{ name: 'item', type: 3, value: 'razz-berry' }]),
+        dependencies,
+      ),
+      /already active/,
+    )
+
+    next = { status: 'no_item', item: { name: 'Razz Berry' } }
+    assert.match(
+      executeSlashCommand(
+        interaction('use', undefined, [{ name: 'item', type: 3, value: 'razz-berry' }]),
+        dependencies,
+      ),
+      /You have no Razz Berry/,
+    )
+
+    delete dependencies.capabilities
+    next = {
+      status: 'used',
+      item: { id: 'razz-berry', name: 'Razz Berry', emoji: '🍓', effect: { durationMinutes: 15 } },
+      effect: { multiplier: 1.5, expires_at: expiresAt },
+    }
+    assert.match(
+      executeSlashCommand(
+        interaction('use', undefined, [{ name: 'item', type: 3, value: 'razz-berry' }]),
+        dependencies,
+      ),
+      /Spawns ×1\.5 for 15 min/,
+    )
+  })
+})
+
 test('/bal and /stats show private player data and ask unregistered players to start', () => {
   withStore(({ store }) => {
     const dependencies = { playerStore: store }
@@ -65,6 +134,24 @@ test('/bal and /stats show private player data and ask unregistered players to s
     assert.match(stats, /Pokémon caught: 0/)
     assert.match(stats, /Unique species: 0\/151/)
     assert.match(stats, /Shiny Pokémon: 0/)
+    assert.match(stats, /Catch streak: 0 \(best 0\)/)
+
+    const cardDependencies = { ...dependencies, capabilities: new Set(['cards']) }
+    const balCard = executeSlashCommand(interaction('bal'), cardDependencies)
+    assert.ok(Array.isArray(balCard))
+    assert.equal(balCard[0].type, 'card')
+    assert.equal(balCard[0].title, '💰 alice')
+    assert.deepEqual(balCard[0].media, { kind: 'user', user: 'user-1' })
+    assert.equal(balCard[0].blocks[0].items[0].value, '200')
+
+    const statsCard = executeSlashCommand(interaction('stats'), cardDependencies)
+    assert.equal(statsCard[0].type, 'card')
+    assert.equal(statsCard[0].title, '📊 alice')
+    assert.ok(
+      statsCard[0].blocks[0].items.some(
+        (item) => item.label === 'Unique species' && item.value === '0/151',
+      ),
+    )
   })
 })
 
@@ -77,10 +164,11 @@ test('/shop lists the ball prices and /buy purchases atomically', () => {
     assert.match(shop, /Poké Ball – 25 coins/)
     assert.match(shop, /Great Ball – 75 coins/)
     assert.match(shop, /Ultra Ball – 200 coins/)
+    assert.doesNotMatch(shop, /Master Ball/)
     assert.match(shop, /Your coins: 200/)
 
     const bought = executeSlashCommand(
-      interaction('buy', undefined, [{ name: 'ball', type: 3, value: 'greatball' }, { name: 'count', type: 4, value: 2 }]),
+      interaction('buy', undefined, [{ name: 'item', type: 3, value: 'greatball' }, { name: 'count', type: 4, value: 2 }]),
       dependencies,
     )
     assert.match(bought, /Bought 2× Great Ball for 150 coins/)
@@ -92,20 +180,53 @@ test('/shop lists the ball prices and /buy purchases atomically', () => {
     )
 
     const again = executeSlashCommand(
-      interaction('buy', undefined, [{ name: 'ball', type: 3, value: 'greatball' }, { name: 'count', type: 4, value: 2 }]),
+      interaction('buy', undefined, [{ name: 'item', type: 3, value: 'greatball' }, { name: 'count', type: 4, value: 2 }]),
       dependencies,
     )
     assert.match(again, /already processed/)
     assert.equal(store.getBalance('user-1').coins, 50)
 
+    const cardDependencies = { ...dependencies, capabilities: ['cards'] }
+    const shopCard = executeSlashCommand(interaction('shop'), cardDependencies)
+    assert.equal(shopCard[0].type, 'card')
+    assert.equal(shopCard[0].title, '🛒 Shop')
+
+    store.registerPlayer({ id: 'user-2', username: 'bob' })
+    const buyCard = executeSlashCommand(
+      {
+        ...interaction('buy', { id: 'user-2', username: 'bob' }, [
+          { name: 'item', type: 3, value: 'pokeball' },
+          { name: 'count', type: 4, value: 2 },
+        ]),
+        id: 'interaction-5',
+      },
+      cardDependencies,
+    )
+    assert.equal(buyCard[0].type, 'card')
+    assert.equal(buyCard[0].title, '✅ 2× Poké Ball')
+    assert.equal(buyCard[0].aside.value, '-50')
+
+    const berry = executeSlashCommand(
+      { ...interaction('buy', { id: 'user-2', username: 'bob' }, [{ name: 'item', type: 3, value: 'razz' }]), id: 'interaction-6' },
+      dependencies,
+    )
+    assert.match(berry, /Bought 1× Razz Berry for 50 coins/)
+    assert.equal(store.getItemCount('user-2', 'razz-berry'), 1)
+
+    const notForSale = executeSlashCommand(
+      { ...interaction('buy', undefined, [{ name: 'item', type: 3, value: 'masterball' }]), id: 'interaction-7' },
+      dependencies,
+    )
+    assert.match(notForSale, /not for sale/)
+
     const tooMany = executeSlashCommand(
-      { ...interaction('buy', undefined, [{ name: 'ball', type: 3, value: 'ultraball' }, { name: 'count', type: 4, value: 101 }]), id: 'interaction-3' },
+      { ...interaction('buy', undefined, [{ name: 'item', type: 3, value: 'ultraball' }, { name: 'count', type: 4, value: 101 }]), id: 'interaction-3' },
       dependencies,
     )
     assert.match(tooMany, /Quantity must be a whole number between 1 and 100/)
 
     const tooExpensive = executeSlashCommand(
-      { ...interaction('buy', undefined, [{ name: 'ball', type: 3, value: 'ultraball' }]), id: 'interaction-4' },
+      { ...interaction('buy', undefined, [{ name: 'item', type: 3, value: 'ultraball' }]), id: 'interaction-4' },
       dependencies,
     )
     assert.match(tooExpensive, /You need 200 coins/)
@@ -121,12 +242,29 @@ test('/daily pays the configured reward once and reports the remaining cooldown'
     store.registerPlayer({ id: 'user-1', username: 'alice' })
 
     const first = executeSlashCommand(interaction('daily'), dependencies)
-    assert.match(first, /Daily reward: \+100 coins\. Balance: 300 coins/)
+    assert.match(first, /Daily reward: \+100 coins \(streak 1\)\. Balance: 300 coins/)
     assert.equal(store.getBalance('user-1').coins, 300)
 
     const again = executeSlashCommand({ ...interaction('daily'), id: 'interaction-2' }, dependencies)
-    assert.match(again, /already claimed.*24h 0m/)
+    assert.match(again, /already claimed.*\d+h \d+m/)
     assert.equal(store.getBalance('user-1').coins, 300)
+
+    store.registerPlayer({ id: 'user-2', username: 'bob' })
+    const cardDependencies = { ...dependencies, capabilities: new Set(['cards']) }
+    const claimCard = executeSlashCommand(
+      { ...interaction('daily', { id: 'user-2', username: 'bob' }), id: 'interaction-3' },
+      cardDependencies,
+    )
+    assert.ok(Array.isArray(claimCard))
+    assert.equal(claimCard[0].type, 'card')
+    assert.equal(claimCard[0].title, '🎁 Daily reward')
+    assert.equal(claimCard[0].aside.value, '+100')
+
+    const cooldownCard = executeSlashCommand(
+      { ...interaction('daily', { id: 'user-2', username: 'bob' }), id: 'interaction-4' },
+      cardDependencies,
+    )
+    assert.equal(cooldownCard[0].title, '⏳ Already claimed')
   })
 })
 
@@ -149,19 +287,60 @@ test('/dex shows a compact 151 grid and filtered sprite lists', () => {
     const overview = executeSlashCommand(interaction('dex'), dependencies)
     assert.equal(typeof overview, 'string')
     assert.match(overview, /Pokédex: 2\/151 species/)
-    assert.match(overview, /001●/)
-    assert.match(overview, /025✦/)
-    assert.match(overview, /002·/)
-    assert.match(overview, /151·/)
-    assert.equal((overview.match(/\d{3}[●✦·]/g) ?? []).length, 151)
+    assert.match(overview, /Common: 0\/56/)
+    assert.match(overview, /Uncommon: 0\/51/)
+    assert.match(overview, /Rare: 2\/39/)
+    assert.match(overview, /Legendary: 0\/5/)
     assert.match(overview, /Caught: #001 Bulbasaur ×1, #025 Pikachu ×2 ✨/)
+    assert.match(overview, /Missing: 002–024, 026–151/)
 
-    const gridAgain = executeSlashCommand(
+    const overviewCard = executeSlashCommand(interaction('dex'), {
+      playerStore: store,
+      capabilities: new Set(['cards']),
+      config: { game: { milestones: [{ count: 25, coins: 250 }] } },
+    })
+    assert.ok(Array.isArray(overviewCard))
+    assert.equal(overviewCard[0].type, 'card')
+    assert.equal(overviewCard[0].title, '📖 2/151 species')
+    assert.equal(overviewCard[0].blocks[0].kind, 'progress')
+    assert.equal(overviewCard[0].blocks[0].value, 2 / 151)
+    assert.deepEqual(overviewCard[0].blocks[1].items, [
+      { label: 'Caught', value: '3' },
+      { label: 'Shiny', value: '1' },
+    ])
+    assert.deepEqual(overviewCard[0].blocks[2].items.slice(0, 2), [
+      { label: 'Common', value: '0/56' },
+      { label: 'Uncommon', value: '0/51' },
+    ])
+    assert.match(overviewCard[0].blocks[3].items[0].text, /25 species/)
+    assert.match(overviewCard[1].text, /Caught:/)
+    assert.match(overviewCard[1].text, /Missing: 002–024, 026–151/)
+
+    const grid = executeSlashCommand(
+      interaction('dex', undefined, [{ name: 'grid', type: 5, value: true }]),
+      dependencies,
+    )
+    assert.equal(typeof grid, 'string')
+    assert.match(grid, /Pokédex grid: 2\/151 species/)
+    assert.match(grid, /001●/)
+    assert.match(grid, /025✦/)
+    assert.equal((grid.match(/\d{3}[●✦·]/g) ?? []).length, 151)
+
+    const gridCard = executeSlashCommand(
+      interaction('dex', undefined, [{ name: 'grid', type: 5, value: true }]),
+      { playerStore: store, capabilities: ['cards'] },
+    )
+    assert.equal(gridCard[0].type, 'card')
+    assert.equal(gridCard[0].title, '🗺️ All 151')
+    assert.equal(gridCard[0].aside.value, '2/151')
+    assert.match(gridCard[1].text, /001●/)
+
+    const summaryAgain = executeSlashCommand(
       interaction('dex', undefined, [{ name: 'detail', type: 5, value: false }]),
       dependencies,
     )
-    assert.equal(typeof gridAgain, 'string')
-    assert.match(gridAgain, /001●/)
+    assert.equal(typeof summaryAgain, 'string')
+    assert.match(summaryAgain, /Common: 0\/56/)
 
     const detail = executeSlashCommand(
       interaction('dex', undefined, [{ name: 'detail', type: 5, value: 'true' }]),
@@ -258,12 +437,33 @@ test('/catch forwards the ball option and attaches the outcome animation GIF', (
       ball: { name: 'Ultra Ball' },
       reward: 75,
       firstCatch: true,
+      dexCount: 3,
     }
     const caughtReply = executeSlashCommand(interaction('catch'), { playerStore: store, catchService })
     assert.ok(Array.isArray(caughtReply))
     assert.match(caughtReply[0].text, /Caught \*\*pikachu\*\*/)
     assert.equal(caughtReply[1].url, DEFAULT_CATCH_ANIMATION_URLS.success)
     assert.equal(caughtReply[1].fileType, 'image')
+
+    const cardDependencies = { playerStore: store, catchService, capabilities: ['cards'] }
+    const caughtCard = executeSlashCommand(interaction('catch'), cardDependencies)
+    assert.equal(caughtCard[0].type, 'card')
+    assert.equal(caughtCard[0].title, '🎉 Pikachu')
+    assert.equal(caughtCard[0].aside.value, '+75')
+    assert.ok(caughtCard[0].blocks[0].items.some((item) => item.label === 'Pokédex' && item.value === '3/151'))
+    assert.equal(caughtCard[1].url, DEFAULT_CATCH_ANIMATION_URLS.success)
+
+    nextResult = {
+      status: 'miss',
+      species: { name: 'pikachu' },
+      ball: { name: 'Great Ball' },
+      throwNumber: 1,
+      maxThrows: 3,
+    }
+    const missCard = executeSlashCommand(interaction('catch'), cardDependencies)
+    assert.equal(missCard[0].type, 'card')
+    assert.equal(missCard[0].title, '💨 Pikachu broke free!')
+    assert.ok(missCard[0].blocks[0].items.some((item) => item.label === 'Throws left' && item.value === '2'))
 
     nextResult = { status: 'no_spawn' }
     const noSpawnReply = executeSlashCommand(interaction('catch'), { playerStore: store, catchService })
@@ -335,6 +535,30 @@ test('/top shows the requested leaderboard', () => {
 
     const dex = executeSlashCommand(interaction('top', undefined, [{ name: 'board', type: 3, value: 'dex' }]), { playerStore: store })
     assert.match(dex, /Leaderboard – Pokédex/)
+
+    const streak = executeSlashCommand(interaction('top', undefined, [{ name: 'board', type: 3, value: 'streak' }]), { playerStore: store })
+    assert.match(streak, /Leaderboard – Catch streak/)
+
+    const cardReply = executeSlashCommand(interaction('top'), {
+      playerStore: store,
+      capabilities: new Set(['cards']),
+    })
+    assert.ok(Array.isArray(cardReply))
+    assert.equal(cardReply.length, 1)
+    assert.equal(cardReply[0].type, 'card')
+    assert.equal(cardReply[0].title, '🏆 Coins')
+    assert.equal(cardReply[0].blocks[0].kind, 'ranking')
+    assert.deepEqual(cardReply[0].blocks[0].items, [
+      { rank: 1, name: 'alice', value: '200', progress: 1 },
+      { rank: 2, name: 'bob', value: '175', progress: 0.875 },
+    ])
+
+    const dexCard = executeSlashCommand(
+      interaction('top', undefined, [{ name: 'board', type: 3, value: 'dex' }]),
+      { playerStore: store, capabilities: ['cards'] },
+    )
+    assert.equal(dexCard[0].title, '🏆 Pokédex')
+    assert.equal(dexCard[0].blocks[0].items[0].value, '0/151')
   })
 })
 

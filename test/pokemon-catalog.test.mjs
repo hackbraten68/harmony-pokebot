@@ -7,9 +7,11 @@ import path from 'node:path'
 import { RARITIES } from '../src/config.mjs'
 import {
   chooseRarityTier,
+  createCaughtCard,
   createCaughtPresentation,
   createFledPresentation,
   createRarityAssignments,
+  createSpawnCard,
   createSpawnPresentation,
   getSpawnArtwork,
   validatePokemonCatalog,
@@ -83,6 +85,31 @@ test('builds spawn presentation from the local catalog and preserves the shiny m
   assert.equal(presentation.artworkUrl, getPokemonById(25).artwork.shiny)
 })
 
+test('builds a native spawn card with type emoji and stats', () => {
+  const normalCard = createSpawnCard(getPokemonById(25), { prefix: '?' })
+  assert.equal(normalCard.type, 'card')
+  assert.equal(normalCard.title, 'A wild Pikachu appeared!')
+  assert.equal(normalCard.media.emoji, '⚡')
+  assert.equal(normalCard.eyebrow, 'Wild encounter')
+  assert.equal(normalCard.aside.value, '2 min')
+  assert.deepEqual(
+    normalCard.blocks[0].items.map((item) => item.label),
+    ['Rarity', 'Type'],
+  )
+  assert.match(normalCard.footer, /Use \?catch to throw a Poké Ball!/)
+
+  const shinyCard = createSpawnCard(getPokemonById(25), { shiny: true, prefix: '?' })
+  assert.equal(shinyCard.eyebrow, '✨ SHINY ENCOUNTER ✨')
+  assert.equal(shinyCard.title, '✨ A wild Shiny Pikachu appeared! ✨')
+  assert.equal(shinyCard.media.emoji, '✨')
+  assert.deepEqual(shinyCard.blocks[0], {
+    kind: 'chips',
+    title: 'Rare!',
+    items: [{ text: '✨ SHINY POKÉMON', color: '#FFCB05' }],
+  })
+  assert.ok(shinyCard.blocks[1].items.some((item) => item.label === 'Shiny' && item.value === 'Yes ✨'))
+})
+
 test('builds caught and fled presentations that keep the spawn story', () => {
   const species = getPokemonById(25)
   const caught = createCaughtPresentation(species, { username: 'sam', ballName: 'Great Ball' })
@@ -94,6 +121,41 @@ test('builds caught and fled presentations that keep the spawn story', () => {
 
   const fled = createFledPresentation(species)
   assert.equal(fled.content, '💨 Pikachu fled!')
+  assert.equal(
+    createFledPresentation(species, { line: '👋 Pikachu said bye.' }).content,
+    '👋 Pikachu said bye.',
+  )
+})
+
+test('builds a caught card with reward, dex progress and milestones', () => {
+  const caughtCard = createCaughtCard(getPokemonById(25), {
+    shiny: true,
+    username: 'sam',
+    ballName: 'Ultra Ball',
+    reward: 450,
+    firstCatch: true,
+    dexCount: 12,
+    milestones: [{ count: 25, coins: 250 }],
+  })
+  assert.equal(caughtCard.type, 'card')
+  assert.equal(caughtCard.eyebrow, '✨ Shiny catch!')
+  assert.equal(caughtCard.title, '✨ 🎉 SHINY Pikachu! ✨')
+  assert.equal(caughtCard.media.emoji, '⚡')
+  assert.equal(caughtCard.aside.value, '+450')
+  assert.equal(caughtCard.text, 'Caught by sam with a Ultra Ball')
+  assert.deepEqual(caughtCard.blocks[0], {
+    kind: 'chips',
+    title: 'Rare!',
+    items: [{ text: '✨ SHINY POKÉMON', color: '#FFCB05' }],
+  })
+  assert.deepEqual(caughtCard.blocks[1].items, [
+    { label: 'Rarity', value: 'Rare' },
+    { label: 'Type', value: 'Electric' },
+    { label: 'Shiny', value: 'Yes ✨' },
+    { label: 'New species', value: 'Yes' },
+    { label: 'Pokédex', value: '12/151' },
+  ])
+  assert.equal(caughtCard.blocks[2].items[0].text, '🏅 25 species · +250 coins')
 })
 
 test('appends a mini face part to caught and fled messages when supplied', () => {

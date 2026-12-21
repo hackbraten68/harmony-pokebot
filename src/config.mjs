@@ -83,6 +83,16 @@ export const BALLS = Object.freeze({
     price: 200,
     multiplier: 2.0,
   }),
+  // A guaranteed catch, earned through the daily prestige track. Never sold.
+  masterball: Object.freeze({
+    id: 'masterball',
+    name: 'Master Ball',
+    aliases: Object.freeze(['masterball', 'master', 'mb']),
+    price: 10_000,
+    multiplier: 255,
+    guaranteed: true,
+    purchasable: false,
+  }),
 })
 
 export const RARITIES = Object.freeze({
@@ -91,28 +101,28 @@ export const RARITIES = Object.freeze({
     label: 'Common',
     spawnWeight: 60,
     baseCatchChance: 0.6,
-    catchCoins: 25,
+    catchCoins: 50,
   }),
   uncommon: Object.freeze({
     id: 'uncommon',
     label: 'Uncommon',
     spawnWeight: 30,
     baseCatchChance: 0.4,
-    catchCoins: 50,
+    catchCoins: 75,
   }),
   rare: Object.freeze({
     id: 'rare',
     label: 'Rare',
     spawnWeight: 9,
     baseCatchChance: 0.2,
-    catchCoins: 150,
+    catchCoins: 200,
   }),
   legendary: Object.freeze({
     id: 'legendary',
     label: 'Legendary',
     spawnWeight: 1,
     baseCatchChance: 0.05,
-    catchCoins: 500,
+    catchCoins: 600,
   }),
 })
 
@@ -140,10 +150,10 @@ export function createGameConfig(env = {}) {
   if (spawnMaxMinutes < spawnMinMinutes) {
     throw new Error('SPAWN_MAX_MINUTES must be >= SPAWN_MIN_MINUTES')
   }
-  const gameZoneSpawnMinMinutes = parsePositiveNumber(env.GAME_SPAWN_MIN_MINUTES, 5, 'GAME_SPAWN_MIN_MINUTES')
+  const gameZoneSpawnMinMinutes = parsePositiveNumber(env.GAME_SPAWN_MIN_MINUTES, 1, 'GAME_SPAWN_MIN_MINUTES')
   const gameZoneSpawnMaxMinutes = parsePositiveNumber(
     env.GAME_SPAWN_MAX_MINUTES,
-    Math.max(8, gameZoneSpawnMinMinutes),
+    Math.max(2, gameZoneSpawnMinMinutes),
     'GAME_SPAWN_MAX_MINUTES',
   )
   if (gameZoneSpawnMaxMinutes < gameZoneSpawnMinMinutes) {
@@ -179,14 +189,30 @@ export function createGameConfig(env = {}) {
     ]),
   )
 
+  const starterBerries = Object.freeze({ 'razz-berry': 2, 'nanab-berry': 1 })
+
   return {
     startingCoins: 200,
-    startingItems: { pokeball: 10 },
+    startingItems: { pokeball: 10, ...starterBerries },
+    starterBerries,
+    spawnEffectMaxMultiplier: parsePositiveNumber(env.SPAWN_EFFECT_MAX_MULTIPLIER, 4),
+    spawnEffectMinAmbientMs:
+      parseNonNegativeNumber(env.SPAWN_EFFECT_MIN_AMBIENT_MINUTES, 5) * 60_000,
+    spawnEffectMinGameZoneMs:
+      parseNonNegativeNumber(env.SPAWN_EFFECT_MIN_GAMEZONE_SECONDS, 120) * 1000,
     balls,
     rarities: RARITIES,
     milestones: DEFAULT_MILESTONES,
     firstCatchMultiplier: 3,
     maxCatchChance: 0.9,
+    streakCoinStep: Math.trunc(parseNonNegativeNumber(env.STREAK_COIN_STEP, 2)),
+    streakCoinCap: Math.trunc(parseNonNegativeNumber(env.STREAK_COIN_CAP, 25)),
+    streakRewards: Object.freeze([
+      Object.freeze({ streak: 2, item: 'pokeball', quantity: 1 }),
+      Object.freeze({ streak: 5, item: 'greatball', quantity: 1 }),
+      Object.freeze({ streak: 10, item: 'ultraball', quantity: 1 }),
+    ]),
+    streakRepeat: Object.freeze({ every: 10, item: 'ultraball', quantity: 1 }),
     shinyOdds: Math.trunc(parsePositiveNumber(env.SHINY_ODDS, 512)),
     maxThrowsPerSpawn: Math.trunc(parsePositiveNumber(env.MAX_THROWS_PER_SPAWN, 3)),
     throwCooldownMs: parsePositiveNumber(env.THROW_COOLDOWN_SECONDS, 3) * 1000,
@@ -196,7 +222,7 @@ export function createGameConfig(env = {}) {
     gameZoneSpawnMaxMs: gameZoneSpawnMaxMinutes * 60_000,
     quickSpawnMinMs: quickSpawnMinMinutes * 60_000,
     quickSpawnMaxMs: quickSpawnMaxMinutes * 60_000,
-    spawnWindowMs: parsePositiveNumber(env.SPAWN_WINDOW_SECONDS, 120) * 1000,
+    spawnWindowMs: parsePositiveNumber(env.SPAWN_WINDOW_SECONDS, 180) * 1000,
     activeChannelWindowMs: parsePositiveNumber(env.ACTIVE_CHANNEL_WINDOW_MINUTES, 30) * 60_000,
     antiRepeatHistory,
     chatCoinReward: Math.trunc(parsePositiveNumber(env.CHAT_COIN_REWARD, 5, 'CHAT_COIN_REWARD')),
@@ -205,6 +231,16 @@ export function createGameConfig(env = {}) {
     chatCoinMinLength: Math.trunc(parsePositiveNumber(env.CHAT_COIN_MIN_LENGTH, 5)),
     dailyRewardCoins: Math.trunc(parsePositiveNumber(env.DAILY_REWARD_COINS, 100)),
     dailyCooldownMs: parsePositiveNumber(env.DAILY_COOLDOWN_HOURS, 24) * 3_600_000,
+    dailyCoinGrowth: Math.trunc(parseNonNegativeNumber(env.DAILY_COIN_GROWTH, 10)),
+    dailyMaxStreak: Math.trunc(parsePositiveNumber(env.DAILY_MAX_STREAK, 30)),
+    dailyPrestigeMultiplier: Math.trunc(parsePositiveNumber(env.DAILY_PRESTIGE_MULTIPLIER, 2)),
+    dailyStreakRewards: Object.freeze([
+      Object.freeze({ day: 7, coins: 200, items: Object.freeze({ greatball: 3, 'razz-berry': 2 }) }),
+      Object.freeze({ day: 14, coins: 500, items: Object.freeze({ greatball: 5, 'razz-berry': 3 }) }),
+      Object.freeze({ day: 21, coins: 800, items: Object.freeze({ ultraball: 3, 'nanab-berry': 3 }) }),
+      Object.freeze({ day: 30, coins: 2000, items: Object.freeze({ masterball: 1 }) }),
+    ]),
+    dailyPrestigeTitles: Object.freeze(['Streak Geek', 'Streak Expert', 'Streak Master']),
     maxBuyQuantity: Math.trunc(parsePositiveNumber(env.MAX_BUY_QUANTITY, 100)),
     catchAnimations: {
       success: parseAnimationUrl(
@@ -236,14 +272,20 @@ export function loadConfig(env = process.env) {
   const adminUserIds = new Set(parseList(env.ADMIN_USER_IDS))
   const spawnMode = parseChoice(env.SPAWN_MODE, ['ambient', 'gamezone', 'both'], 'both', 'SPAWN_MODE')
   const gameZoneMaxActiveSpawns = Math.trunc(
-    parsePositiveNumber(env.GAME_MAX_ACTIVE_SPAWNS, 1, 'GAME_MAX_ACTIVE_SPAWNS'),
+    parsePositiveNumber(env.GAME_MAX_ACTIVE_SPAWNS, 2, 'GAME_MAX_ACTIVE_SPAWNS'),
   )
-  if (gameZoneMaxActiveSpawns !== 1) {
-    throw new Error('GAME_MAX_ACTIVE_SPAWNS must be 1 in the current schema')
+  if (gameZoneMaxActiveSpawns < 1 || gameZoneMaxActiveSpawns > 4) {
+    throw new Error('GAME_MAX_ACTIVE_SPAWNS must be between 1 and 4')
   }
   const game = createGameConfig(env)
 
   return {
+    hype: {
+      enabled: parseBoolean(env.HYPE_ENABLED, true, 'HYPE_ENABLED'),
+      windowMs: parsePositiveNumber(env.HYPE_WINDOW_MINUTES, 10, 'HYPE_WINDOW_MINUTES') * 60_000,
+      maxMultiplier: parsePositiveNumber(env.HYPE_MAX_MULTIPLIER, 2, 'HYPE_MAX_MULTIPLIER'),
+      announcementChannelId: env.HYPE_ANNOUNCEMENT_CHANNEL_ID?.trim() || null,
+    },
     token,
     baseUrl,
     apiUrl: `${baseUrl}/bot-gateway/api/v1`,
@@ -252,6 +294,7 @@ export function loadConfig(env = process.env) {
     backupDir: env.BACKUP_DIR?.trim() || './data/backups',
     spawnChannels,
     spawnMode,
+    safariChannelIds: parseList(env.SAFARI_CHANNEL_IDS),
     serverId: env.HARMONY_SERVER_ID?.trim() || null,
     gameZone: {
       serverId: env.HARMONY_SERVER_ID?.trim() || null,

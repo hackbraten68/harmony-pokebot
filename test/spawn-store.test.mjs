@@ -23,7 +23,7 @@ test('adds a versioned channel activity table without changing catalog data', ()
       .prepare('SELECT version, name FROM schema_migrations ORDER BY version')
       .all()
       .map((row) => ({ ...row }))
-    assert.deepEqual(migration.map((row) => row.version), [1, 2, 3])
+    assert.deepEqual(migration.map((row) => row.version), [1, 2, 3, 4, 5, 6, 7])
     assert.ok(migration[1].name.includes('channel_activity'))
     assert.ok(
       database.raw
@@ -183,6 +183,26 @@ test('enforces one active game zone spawn and persists the rotation cursor', asy
     database?.close()
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('allows the configured number of concurrent game zone spawns', () => {
+  withStore(({ store }) => {
+    const base = {
+      speciesId: 1,
+      rarity: 'common',
+      shiny: false,
+      spawnedAt: new Date('2026-01-01T00:00:00.000Z'),
+      expiresAt: new Date('2026-01-01T00:02:00.000Z'),
+    }
+    const first = store.createSpawn({ ...base, id: 'gz-1', channelId: 'game-a', mode: 'gamezone' }, 10, { maxActiveGameZoneSpawns: 2 })
+    const second = store.createSpawn({ ...base, id: 'gz-2', channelId: 'game-b', mode: 'gamezone' }, 10, { maxActiveGameZoneSpawns: 2 })
+    const third = store.createSpawn({ ...base, id: 'gz-3', channelId: 'game-c', mode: 'gamezone' }, 10, { maxActiveGameZoneSpawns: 2 })
+
+    assert.equal(first.created, true)
+    assert.equal(second.created, true)
+    assert.equal(third.created, false)
+    assert.equal(store.getActiveSpawnCount('gamezone'), 2)
+  })
 })
 
 test('expires overdue and unannounced active spawns during recovery', () => {

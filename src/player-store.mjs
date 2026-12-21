@@ -166,12 +166,27 @@ export function createPlayerStore(
     })
   }
 
-  function claimDaily({ userId, reward, cooldownMs, eventId } = {}) {
+  // Daily reward with a UTC-day streak. Missing a day restarts at 1; reaching
+  // maxStreak pays the final milestone, raises prestige and restarts the run.
+  function claimDaily({
+    userId,
+    reward,
+    eventId,
+    coinGrowth = 10,
+    maxStreak = 30,
+    streakRewards = [],
+    prestigeTitles = [],
+    prestigeMultiplier = 2,
+  } = {}) {
     const id = assertText(userId, 'user ID')
     const amount = assertPositiveInteger(reward, 'daily reward')
-    const cooldown = assertPositiveInteger(cooldownMs, 'daily cooldown')
     const event = assertText(eventId, 'event ID')
+    const growth = assertNonNegativeInteger(coinGrowth, 'daily coin growth')
+    const maxDays = assertPositiveInteger(maxStreak, 'daily max streak')
+    if (!Array.isArray(streakRewards)) throw new TypeError('streakRewards must be an array')
+    if (!Array.isArray(prestigeTitles)) throw new TypeError('prestigeTitles must be an array')
     const at = now()
+    const day = at.toISOString().slice(0, 10)
 
     return transaction(() => {
       requirePlayer(id)
@@ -179,22 +194,67 @@ export function createPlayerStore(
         return { claimed: false, duplicate: true }
       }
 
-      const player = raw.prepare('SELECT coins, daily_at FROM users WHERE id = ?').get(id)
-      if (player.daily_at) {
-        const elapsed = at.getTime() - Date.parse(player.daily_at)
-        if (elapsed < cooldown) {
-          return { claimed: false, waitMs: cooldown - elapsed, coins: player.coins }
+      const player = raw
+        .prepare('SELECT coins, daily_streak, daily_day, prestige, title FROM users WHERE id = ?')
+        .get(id)
+      if (player.daily_day === day) {
+        const nextMidnight = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)
+        return {
+          claimed: false,
+          waitMs: nextMidnight - at.getTime(),
+          coins: player.coins,
+          streak: player.daily_streak,
+          prestige: player.prestige,
         }
       }
 
+      const yesterday = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() - 1))
+        .toISOString()
+        .slice(0, 10)
+      const streak = player.daily_day === yesterday ? player.daily_streak + 1 : 1
+      const multiplier = player.prestige > 0 ? prestigeMultiplier : 1
+      const milestone = streakRewards.find((entry) => entry?.day === streak) ?? null
+      const baseCoins = amount + growth * (streak - 1)
+      const earnedCoins = Math.round((baseCoins + (milestone?.coins ?? 0)) * multiplier)
+      const items = {}
+      for (const [item, quantity] of Object.entries(milestone?.items ?? {})) {
+        items[item] = (items[item] ?? 0) + quantity * multiplier
+      }
+
+      const reachedMax = streak >= maxDays
+      const prestige = reachedMax ? player.prestige + 1 : player.prestige
+      const title = reachedMax
+        ? prestigeTitles[Math.min(prestige - 1, prestigeTitles.length - 1)] ?? player.title
+        : player.title
+      const nextStreak = reachedMax ? 0 : streak
+
       raw
-        .prepare('UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ?, daily_at = ? WHERE id = ?')
-        .run(amount, amount, at.toISOString(), id)
+        .prepare(`UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ?,
+            daily_at = ?, daily_day = ?, daily_streak = ?, prestige = ?, title = ? WHERE id = ?`)
+        .run(earnedCoins, earnedCoins, at.toISOString(), day, nextStreak, prestige, title, id)
       raw
         .prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
-        .run(event, id, amount, 'daily', at.toISOString())
+        .run(event, id, earnedCoins, 'daily', at.toISOString())
+      for (const [item, quantity] of Object.entries(items)) {
+        raw.prepare(`INSERT INTO inventory (user_id, item, count) VALUES (?, ?, ?)
+          ON CONFLICT(user_id, item) DO UPDATE SET count = inventory.count + excluded.count`)
+          .run(id, item, quantity)
+      }
 
-      return { claimed: true, reward: amount, coins: player.coins + amount }
+      return {
+        claimed: true,
+        reward: earnedCoins,
+        baseCoins,
+        milestoneCoins: milestone?.coins ?? 0,
+        milestoneDay: milestone?.day ?? null,
+        items,
+        streak,
+        prestige,
+        title,
+        reset: reachedMax,
+        multiplier,
+        coins: player.coins + earnedCoins,
+      }
     })
   }
 
@@ -256,12 +316,34 @@ export function createPlayerStore(
           FROM users u ORDER BY value DESC, u.username ASC LIMIT ?`)
         .all(limit)
     }
+    if (board === 'streak') {
+      return raw
+        .prepare('SELECT username, best_catch_streak AS value FROM users ORDER BY value DESC, username ASC LIMIT ?')
+        .all(limit)
+    }
     throw new TypeError(`unknown leaderboard: ${board}`)
+  }
+
+  // A spawn fled: every player who threw at it loses their active streak.
+  function resetStreaksForSpawn(spawnId) {
+    const id = assertText(spawnId, 'spawn ID')
+    return transaction(() => {
+      const throwers = raw
+        .prepare('SELECT DISTINCT user_id FROM throws WHERE spawn_id = ?')
+        .all(id)
+      const reset = raw.prepare('UPDATE users SET catch_streak = 0 WHERE id = ? AND catch_streak > 0')
+      let changed = 0
+      for (const row of throwers) changed += reset.run(row.user_id).changes
+      return { players: throwers.length, reset: changed }
+    })
   }
 
   function getStats(userId) {
     const id = assertText(userId, 'user ID')
-    const player = raw.prepare('SELECT id, username, coins FROM users WHERE id = ?').get(id)
+    const player = raw
+      .prepare(`SELECT id, username, coins, catch_streak, best_catch_streak,
+          daily_streak, prestige, title FROM users WHERE id = ?`)
+      .get(id)
     if (!player) return null
 
     const catches = raw
@@ -277,6 +359,11 @@ export function createPlayerStore(
       totalCaught: catches.totalCaught,
       uniqueSpecies: dex.uniqueSpecies,
       shinyCount: catches.shinyCount,
+      catchStreak: player.catch_streak,
+      bestCatchStreak: player.best_catch_streak,
+      dailyStreak: player.daily_streak,
+      prestige: player.prestige,
+      title: player.title,
     }
   }
 
@@ -287,5 +374,5 @@ export function createPlayerStore(
       .all(id)
   }
 
-  return { registerPlayer, getBalance, getStats, getDex, getLeaderboard, getItemCount, hasItem, addItem, removeItem, purchaseItems, claimDaily, awardChatCoins }
+  return { registerPlayer, getBalance, getStats, getDex, getLeaderboard, getItemCount, hasItem, addItem, removeItem, purchaseItems, claimDaily, awardChatCoins, resetStreaksForSpawn }
 }

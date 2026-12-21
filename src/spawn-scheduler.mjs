@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { createFledPresentation, createSpawnPresentation } from './pokemon-catalog.mjs'
+import { createFleeMessages } from './flee-messages.mjs'
 import { POKEMON_SPECIES } from './pokemon.mjs'
 import { chooseSpawnSpecies, rollShiny } from './spawn-selection.mjs'
 
@@ -36,6 +37,10 @@ export function createSpawnScheduler({
   now = () => new Date(),
   setTimeoutFn = setTimeout,
   clearTimeoutFn = clearTimeout,
+  supportsCards = () => false,
+  effects = null,
+  hype = null,
+  onFled = null,
   log = console,
 } = {}) {
   if (!store || !api || typeof api.sendMessage !== 'function') {
@@ -46,7 +51,18 @@ export function createSpawnScheduler({
   }
 
   const game = config.game
+  const effectCap = game.spawnEffectMaxMultiplier ?? 4
   const spawnChannels = config.spawnChannels ?? []
+  let fleeMessages = null
+  try {
+    fleeMessages = createFleeMessages({
+      random,
+      safariChannelIds: config.safariChannelIds ?? [],
+    })
+  } catch (error) {
+    // A broken line file must never break fleeing; the plain fallback stays.
+    log.error(`Flee messages disabled: ${error.message}`)
+  }
   const spawnMode = config.spawnMode ?? 'ambient'
   if (!['ambient', 'gamezone', 'both'].includes(spawnMode)) {
     throw new TypeError(`unsupported SPAWN_MODE: ${spawnMode}`)
@@ -66,8 +82,12 @@ export function createSpawnScheduler({
   if (!['round-robin', 'random'].includes(gameZoneConfig.rotation)) {
     throw new TypeError(`unsupported GAME_ROTATION: ${gameZoneConfig.rotation}`)
   }
-  if (gameZoneConfig.maxActiveSpawns !== 1) {
-    throw new TypeError('GAME_MAX_ACTIVE_SPAWNS must be 1 in the current schema')
+  if (
+    !Number.isSafeInteger(gameZoneConfig.maxActiveSpawns) ||
+    gameZoneConfig.maxActiveSpawns < 1 ||
+    gameZoneConfig.maxActiveSpawns > 4
+  ) {
+    throw new TypeError('GAME_MAX_ACTIVE_SPAWNS must be between 1 and 4')
   }
 
   const timers = new Map()
@@ -107,12 +127,33 @@ export function createSpawnScheduler({
   function announceFlee(spawn) {
     if (!spawn.message_id || typeof api.editMessage !== 'function') return
     const species = catalog.find((entry) => entry.id === spawn.species_id) ?? null
-    const presentation = createFledPresentation(species, { shiny: Boolean(spawn.shiny) })
+    let line = null
+    if (fleeMessages && species) {
+      try {
+        line = fleeMessages.next({
+          species,
+          channelId: spawn.channel_id,
+          shiny: Boolean(spawn.shiny),
+        })
+      } catch (error) {
+        log.error(`Failed to build flee message for spawn ${spawn.id}:`, error.message)
+      }
+    }
+    const presentation = createFledPresentation(species, { shiny: Boolean(spawn.shiny), line })
     if (!presentation) return
     // The result text replaces the artwork; the spawn is over.
     api
       .editMessage(spawn.message_id, presentation.content)
       .catch((error) => log.error(`Failed to update fled spawn ${spawn.id}:`, error.message))
+  }
+
+  function notifyFled(spawn) {
+    if (typeof onFled !== 'function') return
+    try {
+      onFled(spawn)
+    } catch (error) {
+      log.error(`onFled failed for spawn ${spawn.id}:`, error.message)
+    }
   }
 
   function persistExpiration(spawn) {
@@ -123,7 +164,10 @@ export function createSpawnScheduler({
         expireAt(spawn)
         return
       }
-      if (store.expireSpawn(spawn.id)) announceFlee(spawn)
+      if (store.expireSpawn(spawn.id)) {
+        announceFlee(spawn)
+        notifyFled(spawn)
+      }
     } catch (error) {
       log.error(`Failed to expire spawn ${spawn.id}:`, error.message)
       if (started) retryExpiration(spawn)
@@ -164,15 +208,92 @@ export function createSpawnScheduler({
     spawnTimers.set(mode, setTimeoutFn(() => onSpawnTick(mode), delay))
   }
 
+  function readActiveEffects() {
+    if (!effects || typeof effects.listActiveEffects !== 'function') return []
+    try {
+      return effects.listActiveEffects(asDate(now()))
+    } catch (error) {
+      log.error('Failed to read spawn effects:', error.message)
+      return []
+    }
+  }
+
+  function effectState(active = readActiveEffects()) {
+    let serverMultiplier = 1
+    const perChannel = new Map()
+    for (const effect of active) {
+      const multiplier = Number(effect?.multiplier)
+      if (!Number.isFinite(multiplier) || multiplier <= 1) continue
+      if (effect.scope === 'server') {
+        serverMultiplier *= multiplier
+      } else if (typeof effect.channel_id === 'string') {
+        perChannel.set(effect.channel_id, (perChannel.get(effect.channel_id) ?? 1) * multiplier)
+      }
+    }
+    return { serverMultiplier, perChannel }
+  }
+
+  function multiplierForChannel(channelId, state) {
+    return Math.min(effectCap, state.serverMultiplier * (state.perChannel.get(channelId) ?? 1))
+  }
+
+  function bestMultiplier(mode, state) {
+    const channels = mode === 'gamezone' ? gameZoneChannels : [...state.perChannel.keys()]
+    let best = Math.min(effectCap, state.serverMultiplier)
+    for (const channelId of channels) {
+      best = Math.max(best, multiplierForChannel(channelId, state))
+    }
+    return best
+  }
+
+  function hypeMultiplier() {
+    if (typeof hype !== 'function') return 1
+    try {
+      const value = Number(hype())
+      return Number.isFinite(value) && value > 1 ? value : 1
+    } catch (error) {
+      log.error('Failed to read hype multiplier:', error.message)
+      return 1
+    }
+  }
+
+  function effectiveDelay(mode, multiplier) {
+    const min = mode === 'gamezone' ? gameZoneConfig.spawnMinMs : game.spawnMinMs
+    const max = mode === 'gamezone' ? gameZoneConfig.spawnMaxMs : game.spawnMaxMs
+    const base = min + sampleIndex(random, max - min + 1)
+    if (multiplier <= 1) return base
+    const floor = mode === 'gamezone'
+      ? game.spawnEffectMinGameZoneMs ?? 0
+      : game.spawnEffectMinAmbientMs ?? 0
+    // The floor may never make a boosted spawn slower than the base interval.
+    return Math.max(Math.min(base, floor), Math.round(base / multiplier))
+  }
+
   function scheduleNextSpawn(mode) {
     if (!started) return
     if (mode === 'ambient' && !wantsAmbient) return
     if (mode === 'gamezone' && (!wantsGameZone || !gameZoneEnabled)) return
     if (spawnTimers.has(mode)) return
-    const min = mode === 'gamezone' ? gameZoneConfig.spawnMinMs : game.spawnMinMs
-    const max = mode === 'gamezone' ? gameZoneConfig.spawnMaxMs : game.spawnMaxMs
-    const range = max - min + 1
-    armSpawnTimer(mode, min + sampleIndex(random, range))
+    const multiplier = bestMultiplier(mode, effectState()) * hypeMultiplier()
+    armSpawnTimer(mode, effectiveDelay(mode, multiplier))
+  }
+
+  // Called after an item creates an effect: pull pending timers forward once.
+  function refreshSpawnTimers() {
+    if (!started) return
+    const state = effectState()
+    for (const mode of ['ambient', 'gamezone']) {
+      if (!spawnTimers.has(mode)) continue
+      const dueAt = timerDueAt.get(mode)
+      if (dueAt === undefined) continue
+      const multiplier = bestMultiplier(mode, state) * hypeMultiplier()
+      if (multiplier <= 1) continue
+      const remaining = Math.max(0, dueAt - asDate(now()).getTime())
+      const delay = effectiveDelay(mode, multiplier)
+      if (delay >= remaining) continue
+      clearSpawnTimer(mode)
+      armSpawnTimer(mode, delay)
+    }
   }
 
   async function publishSpawn(channelId, spawn, species) {
@@ -181,17 +302,19 @@ export function createSpawnScheduler({
     })
     if (!presentation) throw new Error(`Could not create presentation for species ${species.id}`)
 
-    const content = presentation.artworkUrl
-      ? [
-          { type: 'text', text: presentation.content },
-          {
-            type: 'file',
-            url: presentation.artworkUrl,
-            fileType: 'image',
-            altText: `Artwork of ${species.name}`,
-          },
-        ]
-      : presentation.content
+    const artworkPart = presentation.artworkUrl
+      ? {
+          type: 'file',
+          url: presentation.artworkUrl,
+          fileType: 'image',
+          altText: `${spawn.shiny ? 'Shiny artwork' : 'Artwork'} of ${species.name}`,
+        }
+      : null
+    const content = presentation.cardPart && supportsCards()
+      ? [presentation.cardPart, ...(artworkPart ? [artworkPart] : [])]
+      : artworkPart
+        ? [{ type: 'text', text: presentation.content }, artworkPart]
+        : presentation.content
     const message = await api.sendMessage(channelId, content)
     if (typeof message?.id !== 'string' || message.id.length === 0) {
       throw new Error('Harmony did not return a message ID for the spawn announcement')
@@ -229,7 +352,10 @@ export function createSpawnScheduler({
       spawnedAt,
       expiresAt: new Date(spawnedAt.getTime() + game.spawnWindowMs),
     }
-    const result = store.createSpawn(spawn, game.antiRepeatHistory, { roundRobinNext })
+    const result = store.createSpawn(spawn, game.antiRepeatHistory, {
+      roundRobinNext,
+      maxActiveGameZoneSpawns: gameZoneConfig.maxActiveSpawns,
+    })
     if (!result.created) return null
 
     pendingAnnouncements.add(result.spawn.id)
@@ -257,7 +383,9 @@ export function createSpawnScheduler({
     const currentTime = asDate(now())
     for (const spawn of store.getActiveSpawns()) {
       if (timers.has(spawn.id)) continue
-      if (Date.parse(spawn.expires_at) <= currentTime.getTime()) store.expireSpawn(spawn.id)
+      if (Date.parse(spawn.expires_at) <= currentTime.getTime()) {
+        if (store.expireSpawn(spawn.id)) notifyFled(spawn)
+      }
     }
   }
 
@@ -266,9 +394,23 @@ export function createSpawnScheduler({
     sweepOverdueSpawns()
     const cutoff = new Date(currentTime.getTime() - game.activeChannelWindowMs)
     const activeChannels = new Set(store.getActiveSpawns().map((spawn) => spawn.channel_id))
-    const candidates = store
+    let candidates = store
       .listEligibleChannels({ since: cutoff, allowedChannels: spawnChannels })
       .filter((channelId) => !isGameZoneChannel(channelId) && !activeChannels.has(channelId))
+
+    // While an item effect runs, spawns are aimed at its channel(s). A berry
+    // also attracts into a channel without recent chat, so it is not gated by
+    // the activity window.
+    const state = effectState()
+    if (state.perChannel.size > 0) {
+      let boosted = [...state.perChannel.keys()].filter(
+        (channelId) => !isGameZoneChannel(channelId) && !activeChannels.has(channelId),
+      )
+      if (spawnChannels.length > 0) {
+        boosted = boosted.filter((channelId) => spawnChannels.includes(channelId))
+      }
+      if (boosted.length > 0) candidates = boosted
+    }
     if (candidates.length === 0) return null
 
     const channelId = candidates[sampleIndex(random, candidates.length)]
@@ -299,6 +441,12 @@ export function createSpawnScheduler({
       candidates = candidates.filter((channelId) => eligible.has(channelId))
     }
     if (candidates.length === 0) return null
+
+    const state = effectState()
+    if (state.perChannel.size > 0) {
+      const boosted = candidates.filter((channelId) => state.perChannel.has(channelId))
+      if (boosted.length > 0) candidates = boosted
+    }
 
     const { channelId, roundRobinNext } = chooseGameZoneChannel(candidates)
     return announceNewSpawn(channelId, chooseSelection(), { mode: 'gamezone', roundRobinNext })
@@ -365,8 +513,16 @@ export function createSpawnScheduler({
     activeScheduler = scheduler
     try {
       const currentTime = asDate(now())
+      for (const spawn of store.getActiveSpawns()) {
+        if (Date.parse(spawn.expires_at) <= currentTime.getTime()) notifyFled(spawn)
+      }
       store.expireOverdueSpawns(currentTime)
       store.expireUndeliveredSpawns()
+      try {
+        effects?.expireEffects?.(currentTime)
+      } catch (error) {
+        log.error('Failed to expire spawn effects:', error.message)
+      }
       for (const spawn of store.getActiveSpawns()) expireAt(spawn)
       if (wantsAmbient) scheduleNextSpawn('ambient')
       if (wantsGameZone) {
@@ -440,6 +596,7 @@ export function createSpawnScheduler({
     stop,
     noteActivity,
     spawnNow,
+    refreshSpawnTimers,
     isGameZoneEnabled: () => gameZoneEnabled,
     gameZoneChannels: () => [...gameZoneChannels],
   }

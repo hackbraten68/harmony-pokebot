@@ -80,6 +80,23 @@ test('consumes a ball and records a miss without ending the spawn', () => {
   }
 })
 
+test('the Master Ball always catches, even against the worst roll', () => {
+  const { database, playerStore, service } = setup({ random: () => 0.999999 })
+  try {
+    playerStore.addItem('user-1', 'masterball', 1)
+    const result = service.attemptCatch({
+      userId: 'user-1',
+      channelId: 'channel-1',
+      ballInput: 'masterball',
+      eventId: 'm1',
+    })
+    assert.equal(result.status, 'caught')
+    assert.equal(playerStore.getItemCount('user-1', 'masterball'), 0)
+  } finally {
+    database.close()
+  }
+})
+
 test('catches atomically: instance, dex, coins, transaction and closed spawn', () => {
   const { database, playerStore, spawnStore, service } = setup({ random: () => 0.5 })
   try {
@@ -87,10 +104,10 @@ test('catches atomically: instance, dex, coins, transaction and closed spawn', (
     assert.equal(result.status, 'caught')
     assert.equal(result.firstCatch, true)
     assert.equal(result.dexCount, 1)
-    assert.equal(result.reward, 75, 'first catch pays 3x the 25 common coins')
+    assert.equal(result.reward, 150, 'first catch pays 3x the 50 common coins')
 
     const balance = playerStore.getBalance('user-1')
-    assert.equal(balance.coins, 275)
+    assert.equal(balance.coins, 350)
     assert.equal(balance.inventory.pokeball, 9)
 
     const instance = database.raw.prepare('SELECT * FROM pokemon_instances').get()
@@ -116,7 +133,7 @@ test('pays the normal reward for a duplicate species and keeps shiny flags', () 
   try {
     const first = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
     assert.equal(first.shiny, true)
-    assert.equal(first.reward, 75)
+    assert.equal(first.reward, 150)
 
     const spawnedAt = new Date(START)
     spawnStore.createSpawn({
@@ -132,8 +149,11 @@ test('pays the normal reward for a duplicate species and keeps shiny flags', () 
     const second = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm2' })
     assert.equal(second.status, 'caught')
     assert.equal(second.firstCatch, false)
-    assert.equal(second.reward, 25)
-    assert.equal(playerStore.getBalance('user-1').coins, 300)
+    assert.equal(second.reward, 50)
+    assert.equal(second.catchStreak, 2)
+    assert.equal(second.streakBonus, 2)
+    assert.deepEqual(second.streakItems, { pokeball: 1 })
+    assert.equal(playerStore.getBalance('user-1').coins, 402)
 
     const shinyInstance = database.raw.prepare('SELECT shiny FROM pokemon_instances WHERE owner_id = ?').get('user-1')
     assert.equal(shinyInstance.shiny, 1)
@@ -185,7 +205,7 @@ test('is idempotent for a redelivered event ID', () => {
   try {
     assert.equal(service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' }).status, 'caught')
     assert.equal(service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' }).status, 'duplicate')
-    assert.equal(playerStore.getBalance('user-1').coins, 275)
+    assert.equal(playerStore.getBalance('user-1').coins, 350)
     assert.equal(count(database, 'SELECT COUNT(*) AS count FROM pokemon_instances'), 1)
     assert.equal(count(database, 'SELECT COUNT(*) AS count FROM transactions'), 1)
   } finally {
@@ -219,9 +239,9 @@ test('formats public catch results', () => {
     species: { name: 'pikachu' },
     shiny: false,
     ball: { name: 'Poké Ball' },
-    reward: 75,
+    reward: 150,
     firstCatch: true,
-  }), /pikachu.*Poké Ball.*\+75 coins.*new Pokédex/)
+  }), /pikachu.*Poké Ball.*\+150 coins.*new Pokédex/)
   assert.match(formatCatchResult({ status: 'miss', species: { name: 'pikachu' }, throwNumber: 1, maxThrows: 3 }), /Throws left: 2/)
   assert.equal(formatCatchResult({ status: 'duplicate' }), null)
 })
@@ -258,14 +278,15 @@ test('awards each Pokédex milestone once inside the catch transaction', () => {
     assert.equal(result.status, 'caught')
     assert.equal(result.dexCount, 2)
     assert.deepEqual(result.milestones, [{ count: 2, coins: 500, items: { greatball: 1 } }])
-    assert.equal(playerStore.getBalance('user-1').coins, 775)
+    assert.equal(playerStore.getBalance('user-1').coins, 850)
     assert.equal(playerStore.getItemCount('user-1', 'greatball'), 1)
     assert.match(formatCatchResult(result), /Milestone 2 species! \+500 coins, 1× greatball/)
 
     spawn('spawn-2')
     const second = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm2' })
     assert.deepEqual(second.milestones, [])
-    assert.equal(playerStore.getBalance('user-1').coins, 800)
+    assert.equal(second.streakBonus, 2)
+    assert.equal(playerStore.getBalance('user-1').coins, 902)
   } finally {
     database.close()
   }

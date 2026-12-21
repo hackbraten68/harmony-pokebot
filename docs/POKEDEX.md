@@ -34,12 +34,19 @@ face image directly below it.
 
 ## Command behavior
 
-- Default `/dex` is the 151 overview: a code-block grid, 15 cells per line,
-  with `● caught`, `✦ shiny` and `· missing`, a shiny counter and a short list
-  of caught species with `×<count>` (capped at 40, then `…and N more`).
+- Default `/dex` is a summary: caught species with `×<count>` (capped at 40,
+  then `…and N more`) and missing Dex numbers as ranges (capped at 10 ranges
+  plus `…`).
+- When Harmony supports `cards`, a summary card precedes that text: completion
+  percentage, a progress block, caught instances, shiny species, per-rarity
+  progress (Common/Uncommon/Rare/Legendary) and the next Pokédex milestone.
+  Without cards the same rarity lines are plain text.
+- `/dex grid` keeps the full 151 overview: a code-block grid, 15 cells per
+  line, with `● caught`, `✦ shiny` and `· missing`. It is framed by its own
+  card (progress plus legend) when cards are supported.
 - `/dex detail` shows a sprite list with no pagination. Without a filter it
   lists only caught species; `filter` accepts `shiny`, a species name or a
-  one/three-digit Dex number.
+  one/three-digit Dex number. A filter implies detail; detail wins over grid.
 - At most 20 sprites per detail answer (`POKEDEX_DETAIL_LIMIT` in
   `src/pokedex-assets.mjs`). If more match, the footer says
   `N more – narrow it with /dex filter:<name|number|shiny>`.
@@ -54,7 +61,8 @@ face image directly below it.
 1. Keep `assets/pokedex/` tracked and confirm the raw GitHub URL loads in a
    browser.
 2. Run `npm test`; `test/pokedex-assets.test.mjs` checks the 1:1 catalog/asset
-   mapping and `test/slash-commands.test.mjs` checks the grid, filters,
+   mapping and `test/slash-commands.test.mjs` checks the summary, grid, filters,
    placeholders and the 20-sprite cap.
 3. Restart the bot so the updated `/dex` options are registered with Harmony.
-4. Try `/dex`, `/dex detail` and `/dex filter:shiny` as a registered player.
+4. Try `/dex`, `/dex grid`, `/dex detail` and `/dex filter:shiny` as a
+   registered player.
