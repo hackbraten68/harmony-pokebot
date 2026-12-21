@@ -1,0 +1,23 @@
+{
+  "quests": [
+    { "id": "catch-10", "text": "Catch 10 Pokémon", "kind": "catch_total", "target": 10, "weight": 10, "reward": { "points": 10 } },
+    { "id": "catch-25", "text": "Catch 25 Pokémon", "kind": "catch_total", "target": 25, "weight": 6, "reward": { "points": 20, "items": { "razz-berry": 1 } } },
+    { "id": "catch-50", "text": "Catch 50 Pokémon", "kind": "catch_total", "target": 50, "weight": 3, "reward": { "points": 35, "items": { "greatball": 2 } } },
+    { "id": "catch-grass-5", "text": "Catch 5 Grass Pokémon", "kind": "catch_type", "type": "grass", "target": 5, "weight": 5, "reward": { "points": 15 } },
+    { "id": "catch-water-5", "text": "Catch 5 Water Pokémon", "kind": "catch_type", "type": "water", "target": 5, "weight": 5, "reward": { "points": 15 } },
+    { "id": "catch-fire-5", "text": "Catch 5 Fire Pokémon", "kind": "catch_type", "type": "fire", "target": 5, "weight": 5, "reward": { "points": 15 } },
+    { "id": "catch-electric-5", "text": "Catch 5 Electric Pokémon", "kind": "catch_type", "type": "electric", "target": 5, "weight": 5, "reward": { "points": 15 } },
+    { "id": "catch-bug-5", "text": "Catch 5 Bug Pokémon", "kind": "catch_type", "type": "bug", "target": 5, "weight": 5, "reward": { "points": 15 } },
+    { "id": "catch-normal-5", "text": "Catch 5 Normal Pokémon", "kind": "catch_type", "type": "normal", "target": 5, "weight": 5, "reward": { "points": 15 } },
+    { "id": "catch-poison-5", "text": "Catch 5 Poison Pokémon", "kind": "catch_type", "type": "poison", "target": 5, "weight": 4, "reward": { "points": 15 } },
+    { "id": "catch-psychic-3", "text": "Catch 3 Psychic Pokémon", "kind": "catch_type", "type": "psychic", "target": 3, "weight": 4, "reward": { "points": 20 } },
+    { "id": "catch-ghost-2", "text": "Catch 2 Ghost Pokémon", "kind": "catch_type", "type": "ghost", "target": 2, "weight": 3, "reward": { "points": 25 } },
+    { "id": "catch-rock-3", "text": "Catch 3 Rock Pokémon", "kind": "catch_type", "type": "rock", "target": 3, "weight": 4, "reward": { "points": 20 } },
+    { "id": "catch-rare-2", "text": "Catch 2 Rare Pokémon", "kind": "catch_rarity", "rarity": "rare", "target": 2, "weight": 6, "reward": { "points": 25, "items": { "greatball": 1 } } },
+    { "id": "catch-uncommon-5", "text": "Catch 5 Uncommon Pokémon", "kind": "catch_rarity", "rarity": "uncommon", "target": 5, "weight": 6, "reward": { "points": 15 } },
+    { "id": "catch-legendary-1", "text": "Catch a Legendary Pokémon", "kind": "catch_rarity", "rarity": "legendary", "target": 1, "weight": 1, "reward": { "points": 100, "items": { "ultraball": 2 } } },
+    { "id": "catch-shiny-1", "text": "Catch a Shiny Pokémon", "kind": "catch_shiny", "target": 1, "weight": 2, "reward": { "points": 75, "items": { "ultraball": 1 } } },
+    { "id": "streak-5", "text": "Reach a catch streak of 5", "kind": "catch_streak", "target": 5, "weight": 6, "reward": { "points": 15 } },
+    { "id": "streak-10", "text": "Reach a catch streak of 10", "kind": "catch_streak", "target": 10, "weight": 3, "reward": { "points": 30, "items": { "greatball": 1 } } }
+  ]
+}

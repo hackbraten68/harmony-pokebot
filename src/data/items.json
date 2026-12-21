@@ -23,6 +23,22 @@
       "aliases": ["lure-module"],
       "price": 250,
       "effect": { "kind": "spawn_rate", "multiplier": 2.5, "durationMinutes": 20 }
+    },
+    {
+      "id": "rare-lure",
+      "name": "Rare Lure",
+      "emoji": "🧲",
+      "aliases": ["rare"],
+      "price": 750,
+      "effect": { "kind": "rare_boost", "multiplier": 2 }
+    },
+    {
+      "id": "legendary-lure",
+      "name": "Legendary Lure",
+      "emoji": "🌟",
+      "aliases": ["legendary"],
+      "price": 2500,
+      "effect": { "kind": "legendary_encounter" }
     }
   ]
 }

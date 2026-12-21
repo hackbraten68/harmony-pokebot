@@ -157,6 +157,21 @@ export const SLASH_COMMANDS = Object.freeze([
     required_permissions: Object.freeze([]),
   }),
   Object.freeze({
+    name: 'research',
+    description: 'Daily field research tasks and rewards',
+    options: Object.freeze([
+      Object.freeze({
+        type: 4,
+        name: 'claim',
+        description: 'Quest slot to claim (1-3)',
+        required: false,
+        min_value: 1,
+        max_value: 3,
+      }),
+    ]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
     name: 'whoami',
     description: 'Show your Harmony user ID',
     options: Object.freeze([]),
@@ -293,16 +308,24 @@ function createCatchCard(result) {
 
 export function executeSlashCommand(
   interaction,
-  { playerStore, catchService, scheduler, config, capabilities, itemService } = {},
+  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService } = {},
 ) {
   const commandName = interaction?.data?.name
   const user = interaction?.user
   if (typeof user?.id !== 'string' || typeof user?.username !== 'string') {
     return 'I could not identify your Harmony account. Please try again.'
   }
+  const displayName =
+    (typeof user.display_name === 'string' && user.display_name.trim()) ||
+    (typeof user.nickname === 'string' && user.nickname.trim()) ||
+    user.username
 
   if (commandName === 'start') {
-    const result = playerStore.registerPlayer({ id: user.id, username: user.username })
+    const result = playerStore.registerPlayer({
+      id: user.id,
+      username: user.username,
+      displayName,
+    })
     const balls = result.player.inventory.pokeball ?? 0
     if (!result.created) {
       return `You are already registered. Starting resources were not granted again. Balance: ${result.player.coins} coins; Poké Balls: ${balls}.`
@@ -317,7 +340,7 @@ export function executeSlashCommand(
       return [
         card({
           eyebrow: 'Trainer wallet',
-          title: `💰 ${user.username}`,
+          title: `💰 ${displayName}`,
           media: { kind: 'user', user: user.id },
           blocks: [
             {
@@ -349,18 +372,19 @@ export function executeSlashCommand(
           blocks: [
             {
               kind: 'stats',
-              items: [
-                ...Object.values(balls)
-                  .filter((ball) => ball.purchasable !== false)
-                  .map((ball) => ({
-                    label: ball.name,
-                    value: `${ball.price} coins`,
-                  })),
-                ...items.map((item) => ({
-                  label: `${item.emoji} ${item.name}`,
-                  value: `${item.price} coins`,
+              items: Object.values(balls)
+                .filter((ball) => ball.purchasable !== false)
+                .map((ball) => ({
+                  label: ball.name,
+                  value: `${ball.price} coins`,
                 })),
-              ],
+            },
+            {
+              kind: 'stats',
+              items: items.map((item) => ({
+                label: `${item.emoji} ${item.name}`,
+                value: `${item.price} coins`,
+              })),
             },
           ],
           footer: `Your coins: ${player.coins} · buy with /buy <item> [count]`,
@@ -450,12 +474,46 @@ export function executeSlashCommand(
     if (result.status === 'not_usable') return `${result.item.name} cannot be used here.`
     if (result.status === 'duplicate') return 'That item use was already processed.'
     if (result.status === 'effect_active') {
-      return `An effect is already active in this channel (${remaining(result.effect)} left).`
+      const left = result.remainingMs === null ? '' : ` (${remaining(result.effect)} left)`
+      return `An effect is already active in this channel${left}.`
     }
+    if (result.status === 'weekly_limit') return 'The Legendary Lure was already used this week.'
     if (result.status === 'no_item') return `You have no ${result.item.name}. Buy one with /buy.`
     if (result.status !== 'used') return 'The item could not be used.'
 
-    const { item, effect } = result
+    const { item, effect, encounter } = result
+    if (encounter) {
+      lureAnnouncer
+        ?.announce({ item, encounter, trainer: { id: user.id, name: displayName } })
+        .catch((err) => console.error('Lure announcement failed:', err.message))
+      const legendary = encounter.kind === 'legendary'
+      const label = legendary ? 'Guaranteed Legendary' : `Rare boost ×${encounter.multiplier}`
+      if (supportsCards(capabilities)) {
+        return [
+          card({
+            eyebrow: 'Item used',
+            title: `${item.emoji} ${item.name}`,
+            media: { kind: 'emoji', emoji: item.emoji },
+            aside: {
+              value: legendary ? 'Legendary' : `×${encounter.multiplier}`,
+              label: 'Next spawn',
+            },
+            blocks: [
+              {
+                kind: 'stats',
+                items: [
+                  { label: 'Effect', value: label },
+                  { label: 'Channel', value: 'this one' },
+                ],
+              },
+            ],
+            footer: 'The next spawn in this channel is affected',
+          }),
+        ]
+      }
+      return `${item.emoji} ${item.name} used! The next spawn in this channel: ${label}.`
+    }
+
     if (supportsCards(capabilities)) {
       return [
         card({
@@ -487,7 +545,7 @@ export function executeSlashCommand(
       return [
         card({
           eyebrow: 'Trainer profile',
-          title: `📊 ${user.username}`,
+          title: `📊 ${displayName}`,
           media: { kind: 'user', user: user.id },
           blocks: [
             {
@@ -495,6 +553,11 @@ export function executeSlashCommand(
               items: [
                 { label: 'Coins', value: String(stats.coins) },
                 ...ballStatItems(wallet?.inventory, config?.game?.balls),
+              ],
+            },
+            {
+              kind: 'stats',
+              items: [
                 { label: 'Caught', value: String(stats.totalCaught) },
                 { label: 'Unique species', value: `${stats.uniqueSpecies}/151` },
                 { label: 'Shiny', value: String(stats.shinyCount) },
@@ -771,6 +834,13 @@ export function executeSlashCommand(
       eventId: interaction.id,
     })
     const text = formatCatchResult(result) ?? 'That throw was already processed.'
+    if (result?.status === 'caught' && questService) {
+      try {
+        questService.recordCatch({ userId: user.id, result })
+      } catch (err) {
+        console.error('Failed to record quest progress:', err.message)
+      }
+    }
     const animations = config?.game?.catchAnimations ?? DEFAULT_CATCH_ANIMATION_URLS
     const animationUrl =
       result?.status === 'caught' ? animations?.success
@@ -851,6 +921,102 @@ export function executeSlashCommand(
     return [`🏆 Leaderboard – ${boards[board]}`, ...lines].join('\n')
   }
 
+  if (commandName === 'research') {
+    const player = playerStore.getBalance(user.id)
+    if (!player) return unregisteredMessage()
+    if (!questService) return 'Field research is not available right now.'
+
+    const rewardLabel = (reward = {}) => {
+      const parts = []
+      if (reward.points) parts.push(`+${reward.points} pts`)
+      for (const [item, quantity] of Object.entries(reward.items ?? {})) {
+        parts.push(`${quantity}× ${BALLS[item]?.name ?? item}`)
+      }
+      return parts.join(' · ')
+    }
+
+    const claimSlot = optionValue(interaction, 'claim')
+    if (claimSlot !== undefined) {
+      const claimed = questService.claim({ userId: user.id, slot: claimSlot })
+      if (claimed.status === 'no_quest') return 'There is no quest in that slot.'
+      if (claimed.status === 'already_claimed') return 'That quest was already claimed.'
+      if (claimed.status === 'not_complete') {
+        return `Not done yet: ${claimed.quest.text} (${claimed.progress}/${claimed.quest.target}).`
+      }
+      if (claimed.status === 'claimed') {
+        const itemEntries = Object.entries(claimed.items ?? {})
+        if (supportsCards(capabilities)) {
+          return [
+            card({
+              eyebrow: 'Quest complete',
+              title: `✅ ${claimed.quest.text}`,
+              media: { kind: 'emoji', emoji: '🔬' },
+              aside: { value: `+${claimed.points}`, label: 'Research' },
+              ...(itemEntries.length > 0
+                ? {
+                    blocks: [{
+                      kind: 'stats',
+                      items: itemEntries.map(([item, quantity]) => ({
+                        label: BALLS[item]?.name ?? item,
+                        value: String(quantity),
+                      })),
+                    }],
+                  }
+                : {}),
+              footer: 'Use /research to see today\'s tasks',
+            }),
+          ]
+        }
+        return `✅ Quest complete: ${claimed.quest.text} – +${claimed.points} research points${
+          itemEntries.length > 0
+            ? `, ${itemEntries.map(([item, quantity]) => `${quantity}× ${BALLS[item]?.name ?? item}`).join(', ')}`
+            : ''
+        }.`
+      }
+    }
+
+    const state = questService.getQuests(user.id)
+    if (!state) return unregisteredMessage()
+    const lines = state.quests.map((entry) => {
+      const status = entry.claimed
+        ? 'claimed ✅'
+        : entry.complete
+          ? `ready – /research claim:${entry.slot}`
+          : `${entry.progress}/${entry.quest.target}`
+      return `${entry.slot}. ${entry.quest.text} – ${status} (${rewardLabel(entry.quest.reward)})`
+    })
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: `Field research · ${state.day}`,
+          title: `🔬 ${displayName}`,
+          media: { kind: 'user', user: user.id },
+          aside: { value: String(state.points), label: 'Research pts' },
+          blocks: [
+            {
+              kind: 'fields',
+              items: state.quests.map((entry) => ({
+                label: `${entry.slot}. ${entry.quest.text}${entry.claimed ? ' ✅' : ''}`,
+                value: entry.claimed
+                  ? 'Claimed'
+                  : entry.complete
+                    ? `Ready – /research claim:${entry.slot}`
+                    : `${entry.progress}/${entry.quest.target} · ${rewardLabel(entry.quest.reward)}`,
+              })),
+            },
+          ],
+          footer: 'Quests rotate at UTC midnight',
+        }),
+      ]
+    }
+    return [
+      `🔬 Field research · ${state.day} · ${state.points} research points`,
+      ...lines,
+      '',
+      'Claim with /research claim:<slot>',
+    ].join('\n')
+  }
+
   if (commandName === 'whoami') {
     return `Your user ID is ${user.id}`
   }
@@ -866,7 +1032,8 @@ export function executeSlashCommand(
       '/daily – claim your daily coin bonus',
       '/dex [filter] [detail] [grid] – summary, 151 grid or filtered sprite list, shinies',
       '/catch [ball] – throw at the active spawn',
-      '/top [coins|dex|shinies] – server leaderboard',
+      '/top [coins|dex|shinies|streak] – server leaderboard',
+      '/research [claim] – daily quests and rewards',
       '/whoami – your Harmony user ID',
     ].join('\n')
   }

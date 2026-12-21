@@ -25,6 +25,23 @@ test('registers slash commands with PUT /commands using bot authentication', asy
   assert.deepEqual(JSON.parse(calls[0].options.body), definitions)
 })
 
+test('deletes a message through DELETE /messages/{id}', async () => {
+  const calls = []
+  const api = createApi({
+    apiUrl: 'https://harmony.example/bot-gateway/api/v1',
+    token: 'test-token',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options })
+      return { ok: true, status: 204, json: async () => null }
+    },
+  })
+
+  await api.deleteMessage('message-1')
+
+  assert.equal(calls[0].url, 'https://harmony.example/bot-gateway/api/v1/messages/message-1')
+  assert.equal(calls[0].options.method, 'DELETE')
+})
+
 test('defers an interaction privately and edits its response', async () => {
   const calls = []
   const api = createApi({

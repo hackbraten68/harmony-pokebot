@@ -3,7 +3,7 @@
 import ITEM_DATA from './data/items.json' with { type: 'json' }
 
 const ITEM_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const EFFECT_KINDS = new Set(['spawn_rate'])
+const EFFECT_KINDS = new Set(['spawn_rate', 'rare_boost', 'legendary_encounter'])
 
 function normalize(value) {
   return String(value ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-')
@@ -30,11 +30,15 @@ function validateItems(data) {
     if (!effect || !EFFECT_KINDS.has(effect.kind)) {
       throw new Error(`Item ${item.id} has an unsupported effect`)
     }
-    if (!Number.isFinite(effect.multiplier) || effect.multiplier <= 1) {
-      throw new Error(`Item ${item.id} needs a multiplier greater than 1`)
+    if (effect.kind !== 'legendary_encounter') {
+      if (!Number.isFinite(effect.multiplier) || effect.multiplier <= 1) {
+        throw new Error(`Item ${item.id} needs a multiplier greater than 1`)
+      }
     }
-    if (!Number.isSafeInteger(effect.durationMinutes) || effect.durationMinutes <= 0) {
-      throw new Error(`Item ${item.id} needs a positive integer duration`)
+    if (effect.kind === 'spawn_rate') {
+      if (!Number.isSafeInteger(effect.durationMinutes) || effect.durationMinutes <= 0) {
+        throw new Error(`Item ${item.id} needs a positive integer duration`)
+      }
     }
   }
   return data.items

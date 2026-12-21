@@ -96,8 +96,19 @@ Berries and lures are data-driven consumables in `src/data/items.json`. Using
 one with `/use <item>` consumes it and creates a **channel effect** that
 shortens the spawn interval in that channel for a limited time.
 
-- Only **one item effect per channel** can run at once. A second use is
+- Only **one rate item effect per channel** can run at once. A second use is
   rejected and does not consume the item.
+- **Encounter lures** use a separate slot (`encounter_effects`), so one rate
+  effect and one encounter lure can run in the same channel:
+  - **Rare Lure** shifts rarity weight from Common/Uncommon to Rare (2× by
+    default). Legendary weight is untouched and 60/30/9/1 remains the default
+    without a lure.
+  - **Legendary Lure** guarantees a legendary on the next spawn, limited to
+    one use per week server-wide.
+  Both are consumed by the next spawn in that channel – they have no timer.
+  Activating one posts a notice to every channel in
+  `LURE_ANNOUNCEMENT_CHANNEL_IDS`, naming and mentioning the trainer who used
+  it.
 - Server and weekend events use `scope = server` and may run alongside an item
   effect; their multipliers multiply.
 - Effective interval:
@@ -135,6 +146,18 @@ for 10 min), Lure (250, 2.5× for 20 min).
 - All balance changes are recorded in `transactions`; balances cannot become
   negative.
 
+## Field research
+
+- Three quests per player and UTC day, drawn deterministically (user ID + date)
+  from `src/data/quests.json`, so a restart never rerolls them.
+- Quest kinds: catch total, catch a type, catch a rarity, catch a shiny, reach
+  a catch streak.
+- Successful catches feed progress; a claimed quest stops progressing.
+- `/research` lists the day's quests and research points;
+  `/research claim:<slot>` pays the reward once, in one transaction.
+- Rewards are research points and items. Legendary and shiny quests are rare
+  and pay much more.
+
 ## Collection and Pokédex
 
 Every successful catch inserts a row into `pokemon_instances` with its own ID,
@@ -163,6 +186,7 @@ there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 | `/dex [filter] [detail] [grid]` | private | Pokédex summary, sprite list or 151 grid |
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
 | `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
+| `/research [claim]` | private | Daily quests, progress and rewards |
 | `/whoami` | private | Show your Harmony user ID |
 | `/help` | private | Command overview |
 | `/spawn [species]` | admin | Force a spawn |

@@ -2,7 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { RARITIES } from '../src/config.mjs'
-import { chooseSpawnSpecies, rollShiny } from '../src/spawn-selection.mjs'
+import { applyRareBoost, chooseSpawnSpecies, rollShiny } from '../src/spawn-selection.mjs'
+
+test('rare boost shifts weight to rare and keeps legendary and the total', () => {
+  const boosted = applyRareBoost(RARITIES, 2)
+  assert.equal(boosted.rare.spawnWeight, 18)
+  assert.equal(boosted.common.spawnWeight, 54)
+  assert.equal(boosted.uncommon.spawnWeight, 27)
+  assert.equal(boosted.legendary.spawnWeight, 1)
+  assert.equal(
+    Object.values(boosted).reduce((sum, tier) => sum + tier.spawnWeight, 0),
+    100,
+  )
+  assert.equal(applyRareBoost(RARITIES, 1), RARITIES, 'no lure keeps the approved weights')
+})
 
 const species = [
   { id: 1, name: 'bulbasaur', rarity: 'common' },

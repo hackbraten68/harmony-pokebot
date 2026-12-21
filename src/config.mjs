@@ -280,6 +280,17 @@ export function loadConfig(env = process.env) {
   const game = createGameConfig(env)
 
   return {
+    retention: {
+      messageDays: parseNonNegativeNumber(env.MESSAGE_RETENTION_DAYS, 30, 'MESSAGE_RETENTION_DAYS'),
+      spawnDays: parseNonNegativeNumber(env.SPAWN_RETENTION_DAYS, 90, 'SPAWN_RETENTION_DAYS'),
+      transactionDays: parseNonNegativeNumber(
+        env.TRANSACTION_RETENTION_DAYS,
+        365,
+        'TRANSACTION_RETENTION_DAYS',
+      ),
+      intervalMs: parsePositiveNumber(env.RETENTION_INTERVAL_HOURS, 24, 'RETENTION_INTERVAL_HOURS') * 3_600_000,
+      batchSize: 200,
+    },
     hype: {
       enabled: parseBoolean(env.HYPE_ENABLED, true, 'HYPE_ENABLED'),
       windowMs: parsePositiveNumber(env.HYPE_WINDOW_MINUTES, 10, 'HYPE_WINDOW_MINUTES') * 60_000,
@@ -295,6 +306,7 @@ export function loadConfig(env = process.env) {
     spawnChannels,
     spawnMode,
     safariChannelIds: parseList(env.SAFARI_CHANNEL_IDS),
+    lureAnnouncementChannelIds: parseList(env.LURE_ANNOUNCEMENT_CHANNEL_IDS),
     serverId: env.HARMONY_SERVER_ID?.trim() || null,
     gameZone: {
       serverId: env.HARMONY_SERVER_ID?.trim() || null,

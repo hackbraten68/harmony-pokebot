@@ -190,6 +190,64 @@ export const MIGRATIONS = [
         ADD COLUMN title TEXT;
     `,
   },
+  {
+    version: 8,
+    name: 'add_bot_message_tracking',
+    sql: `
+      CREATE TABLE bot_messages (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        sent_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_bot_messages_sent_at ON bot_messages(sent_at);
+    `,
+  },
+  {
+    version: 9,
+    name: 'add_display_names',
+    sql: `
+      ALTER TABLE users ADD COLUMN display_name TEXT;
+      UPDATE users SET display_name = username WHERE display_name IS NULL;
+    `,
+  },
+  {
+    version: 10,
+    name: 'add_encounter_effects',
+    sql: `
+      CREATE TABLE encounter_effects (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('rare_boost', 'legendary')),
+        multiplier REAL,
+        created_by TEXT REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        CHECK (
+          (kind = 'rare_boost' AND multiplier > 1) OR
+          (kind = 'legendary' AND multiplier IS NULL)
+        )
+      );
+      CREATE UNIQUE INDEX idx_encounter_effects_one_per_channel
+        ON encounter_effects(channel_id);
+    `,
+  },
+  {
+    version: 11,
+    name: 'add_field_research',
+    sql: `
+      ALTER TABLE users
+        ADD COLUMN research_points INTEGER NOT NULL DEFAULT 0 CHECK (research_points >= 0);
+      CREATE TABLE player_quests (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day TEXT NOT NULL,
+        slot INTEGER NOT NULL CHECK (slot >= 1),
+        quest_id TEXT NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0),
+        claimed INTEGER NOT NULL DEFAULT 0 CHECK (claimed IN (0, 1)),
+        PRIMARY KEY (user_id, day, slot)
+      );
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

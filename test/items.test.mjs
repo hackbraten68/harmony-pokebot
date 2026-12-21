@@ -13,7 +13,7 @@ test('resolves items by id, display name and alias', () => {
 })
 
 test('exposes the item catalog and slash-command choices', () => {
-  assert.equal(listItems().length, 3)
+  assert.equal(listItems().length, 5)
   assert.ok(ITEMS['nanab-berry'].effect.multiplier > 1)
   assert.deepEqual(ITEM_CHOICES[0], { name: '🍓 Razz Berry', value: 'razz-berry' })
 })

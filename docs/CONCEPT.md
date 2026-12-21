@@ -325,6 +325,7 @@ meta(
 | `/buy <ball\|item> [count]` | Purchase balls, berries or lures |
 | `/use <item>` | Apply a per-channel spawn-rate effect |
 | `/dex [filter] [detail] [grid]` | Pokédex progress, duplicates, shinies, mini sprites |
+| `/research [claim]` | Daily field-research quests and rewards |
 
 ### Slash – public
 

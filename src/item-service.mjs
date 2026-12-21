@@ -9,10 +9,21 @@ function assertText(value, label) {
   return value.trim()
 }
 
+// ISO week key ("2026-W51") for the server-wide Legendary Lure limit.
+function isoWeek(date) {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
+  const weekday = day.getUTCDay() || 7
+  day.setUTCDate(day.getUTCDate() + 4 - weekday)
+  const yearStart = new Date(Date.UTC(day.getUTCFullYear(), 0, 1))
+  const week = Math.ceil(((day - yearStart) / 86_400_000 + 1) / 7)
+  return `${day.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+
 export function createItemService({
   database,
   playerStore,
   effectStore,
+  encounterStore = null,
   now = () => new Date(),
 } = {}) {
   if (!database?.transaction || !database?.raw) {
@@ -28,9 +39,47 @@ export function createItemService({
     const event = assertText(eventId, 'event ID')
     const item = resolveItem(itemInput)
     if (!item) return { status: 'unknown_item' }
-    if (item.effect.kind !== 'spawn_rate') return { status: 'not_usable', item }
-
     const at = now()
+
+    if (item.effect.kind === 'rare_boost' || item.effect.kind === 'legendary_encounter') {
+      if (!encounterStore) return { status: 'not_usable', item }
+      const encounterId = `${event}:encounter`
+      return database.transaction(() => {
+        const existing = encounterStore.getById(encounterId)
+        if (existing) return { status: 'duplicate', encounter: existing }
+        const pending = encounterStore.getPending(channel)
+        if (pending) return { status: 'effect_active', effect: pending, remainingMs: null }
+
+        if (item.effect.kind === 'legendary_encounter') {
+          const week = isoWeek(at)
+          const used = database.raw
+            .prepare('SELECT value FROM meta WHERE key = ?')
+            .get('legendary_lure_week')?.value
+          if (used === week) return { status: 'weekly_limit' }
+        }
+
+        const removed = playerStore.removeItem(user, item.id, 1)
+        if (!removed.removed) return { status: 'no_item', item }
+
+        const encounter = encounterStore.create({
+          id: encounterId,
+          channelId: channel,
+          kind: item.effect.kind === 'legendary_encounter' ? 'legendary' : 'rare_boost',
+          multiplier: item.effect.kind === 'rare_boost' ? item.effect.multiplier : null,
+          createdBy: user,
+          createdAt: at,
+        })
+        if (item.effect.kind === 'legendary_encounter') {
+          database.raw
+            .prepare(`INSERT INTO meta (key, value) VALUES ('legendary_lure_week', ?)
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+            .run(isoWeek(at))
+        }
+        return { status: 'used', item, encounter }
+      })
+    }
+
+    if (item.effect.kind !== 'spawn_rate') return { status: 'not_usable', item }
     const effectId = `${event}:effect`
 
     return database.transaction(() => {

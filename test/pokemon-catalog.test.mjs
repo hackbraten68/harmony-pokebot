@@ -142,7 +142,7 @@ test('builds a caught card with reward, dex progress and milestones', () => {
   assert.equal(caughtCard.title, '✨ 🎉 SHINY Pikachu! ✨')
   assert.equal(caughtCard.media.emoji, '⚡')
   assert.equal(caughtCard.aside.value, '+450')
-  assert.equal(caughtCard.text, 'Caught by sam with a Ultra Ball')
+  assert.equal(caughtCard.text, 'Caught by **sam** with a Ultra Ball')
   assert.deepEqual(caughtCard.blocks[0], {
     kind: 'chips',
     title: 'Rare!',

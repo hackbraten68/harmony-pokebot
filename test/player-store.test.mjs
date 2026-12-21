@@ -28,7 +28,7 @@ async function withTemporaryDatabase(run) {
 }
 
 test('registers a player once with the starting wallet and Poké Balls', async () => {
-  await withStore(({ store }) => {
+  await withStore(({ store, database }) => {
     const first = store.registerPlayer({ id: 'user-1', username: 'alice' })
     assert.equal(first.created, true)
     assert.deepEqual(first.player, {
@@ -38,11 +38,19 @@ test('registers a player once with the starting wallet and Poké Balls', async (
       inventory: { pokeball: 10 },
     })
 
-    const second = store.registerPlayer({ id: 'user-1', username: 'alice-updated' })
+    const second = store.registerPlayer({
+      id: 'user-1',
+      username: 'alice-updated',
+      displayName: 'Alice the Great',
+    })
     assert.equal(second.created, false)
     assert.equal(second.player.username, 'alice-updated')
     assert.equal(second.player.coins, 200)
     assert.equal(second.player.inventory.pokeball, 10)
+    assert.equal(
+      database.raw.prepare('SELECT display_name FROM users WHERE id = ?').get('user-1').display_name,
+      'Alice the Great',
+    )
   })
 })
 

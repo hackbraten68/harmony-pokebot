@@ -76,6 +76,8 @@ export function createApi({
     // Edits one of the bot's own messages, identified by message ID alone.
     editMessage: (messageId, content) =>
       request('PATCH', `/messages/${encodeURIComponent(messageId)}`, { content }),
+    deleteMessage: (messageId) =>
+      request('DELETE', `/messages/${encodeURIComponent(messageId)}`),
     // Answers in the same channel or thread, as a reply to the message.
     reply: (message, content) =>
       request('POST', `/channels/${message.channel_id}/messages`, {

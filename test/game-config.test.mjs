@@ -110,12 +110,36 @@ test('SPAWN_CHANNELS=* opts into server-wide spawns and an empty list means all 
   assert.deepEqual(loadConfig(base).spawnChannels, [])
 })
 
+test('configures retention windows', () => {
+  const base = { HARMONY_URL: 'https://harmony.example.com', HARMONY_BOT_TOKEN: 'token' }
+  const defaults = loadConfig(base).retention
+  assert.equal(defaults.messageDays, 30)
+  assert.equal(defaults.spawnDays, 90)
+  assert.equal(defaults.transactionDays, 365)
+  assert.equal(defaults.intervalMs, 86_400_000)
+
+  const custom = loadConfig({
+    ...base,
+    MESSAGE_RETENTION_DAYS: '7',
+    SPAWN_RETENTION_DAYS: '0',
+    RETENTION_INTERVAL_HOURS: '6',
+  }).retention
+  assert.equal(custom.messageDays, 7)
+  assert.equal(custom.spawnDays, 0)
+  assert.equal(custom.intervalMs, 6 * 3_600_000)
+})
+
 test('parses Safari Zone channel IDs for flee lines', () => {
   const base = { HARMONY_URL: 'https://harmony.example.com', HARMONY_BOT_TOKEN: 'token' }
   assert.deepEqual(loadConfig(base).safariChannelIds, [])
   assert.deepEqual(
     loadConfig({ ...base, SAFARI_CHANNEL_IDS: 'safari-1, safari-2' }).safariChannelIds,
     ['safari-1', 'safari-2'],
+  )
+  assert.deepEqual(
+    loadConfig({ ...base, LURE_ANNOUNCEMENT_CHANNEL_IDS: 'lure-1, lure-2' })
+      .lureAnnouncementChannelIds,
+    ['lure-1', 'lure-2'],
   )
 })
 

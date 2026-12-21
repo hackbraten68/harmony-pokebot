@@ -36,9 +36,15 @@ what is playable today.
   catch window.
 - Hype multiplier: faster spawns while many trainers are active, announced in a
   configurable channel.
+- Encounter lures in their own slot: Rare Lure rarity shift and a weekly
+  guaranteed Legendary Lure.
+- Daily field research: deterministic quests, catch-driven progress, research
+  points and item rewards.
 - Catch-streak rewards with coin bonuses, milestone balls and a `/top` board.
 - Daily streak with UTC-day rewards, 7/14/21/30 milestones, Master Ball and
   prestige titles at day 30.
+- Message and database retention: bot messages deleted after 30 days, local
+  history pruned and the WAL checkpointed.
 - Kanto server template plus admin documentation.
 
 ## Next
@@ -79,6 +85,9 @@ what is playable today.
   seasonal rankings.
 - **More Harmony integrations** – reactions and threads where the game
   actually needs them.
+- **Harmony-side retention for game channels** – a per-channel message
+  retention setting (or a careful ops job) so non-bot messages do not grow
+  forever.
 
 ## Someday
 

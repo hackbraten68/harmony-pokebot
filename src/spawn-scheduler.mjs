@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
+import { RARITIES } from './config.mjs'
 import { createFledPresentation, createSpawnPresentation } from './pokemon-catalog.mjs'
 import { createFleeMessages } from './flee-messages.mjs'
 import { POKEMON_SPECIES } from './pokemon.mjs'
-import { chooseSpawnSpecies, rollShiny } from './spawn-selection.mjs'
+import { applyRareBoost, chooseSpawnSpecies, rollShiny } from './spawn-selection.mjs'
 
 let activeScheduler = null
 
@@ -39,6 +40,7 @@ export function createSpawnScheduler({
   clearTimeoutFn = clearTimeout,
   supportsCards = () => false,
   effects = null,
+  encounters = null,
   hype = null,
   onFled = null,
   log = console,
@@ -91,6 +93,7 @@ export function createSpawnScheduler({
   }
 
   const timers = new Map()
+  const hintTimers = new Map()
   const pendingAnnouncements = new Set()
   const spawnTimers = new Map()
   const timerDueAt = new Map()
@@ -165,6 +168,7 @@ export function createSpawnScheduler({
         return
       }
       if (store.expireSpawn(spawn.id)) {
+        clearHintTimer(spawn.id)
         announceFlee(spawn)
         notifyFled(spawn)
       }
@@ -296,25 +300,63 @@ export function createSpawnScheduler({
     }
   }
 
+  function spawnContent(presentation, species, shiny) {
+    const artworkPart = presentation.artworkUrl
+      ? {
+          type: 'file',
+          url: presentation.artworkUrl,
+          fileType: 'image',
+          altText: `${shiny ? 'Shiny artwork' : 'Artwork'} of ${species.name}`,
+        }
+      : null
+    return presentation.cardPart && supportsCards()
+      ? [presentation.cardPart, ...(artworkPart ? [artworkPart] : [])]
+      : artworkPart
+        ? [{ type: 'text', text: presentation.content }, artworkPart]
+        : presentation.content
+  }
+
+  function clearHintTimer(spawnId) {
+    const timer = hintTimers.get(spawnId)
+    if (timer !== undefined) clearTimeoutFn(timer)
+    hintTimers.delete(spawnId)
+  }
+
+  // One edit when a minute is left; Harmony has no live countdown.
+  function armHintTimer(spawn, species) {
+    clearHintTimer(spawn.id)
+    if (!spawn.message_id || typeof api.editMessage !== 'function') return
+    const remaining = new Date(spawn.expires_at).getTime() - asDate(now()).getTime()
+    const delay = remaining - 60_000
+    if (delay <= 0) return
+    const timer = setTimeoutFn(() => {
+      hintTimers.delete(spawn.id)
+      if (!started) return
+      try {
+        if (!store.isSpawnActive(spawn.id)) return
+      } catch (error) {
+        log.error(`Failed to check spawn ${spawn.id} before the hint edit:`, error.message)
+        return
+      }
+      const presentation = createSpawnPresentation(species, {
+        shiny: Boolean(spawn.shiny),
+        timeRemainingMinutes: 1,
+      })
+      if (!presentation) return
+      api
+        .editMessage(spawn.message_id, spawnContent(presentation, species, Boolean(spawn.shiny)))
+        .catch((error) => log.error(`Failed to update spawn timer ${spawn.id}:`, error.message))
+    }, delay)
+    hintTimers.set(spawn.id, timer)
+  }
+
   async function publishSpawn(channelId, spawn, species) {
     const presentation = createSpawnPresentation(species, {
       shiny: Boolean(spawn.shiny),
     })
     if (!presentation) throw new Error(`Could not create presentation for species ${species.id}`)
 
-    const artworkPart = presentation.artworkUrl
-      ? {
-          type: 'file',
-          url: presentation.artworkUrl,
-          fileType: 'image',
-          altText: `${spawn.shiny ? 'Shiny artwork' : 'Artwork'} of ${species.name}`,
-        }
-      : null
-    const content = presentation.cardPart && supportsCards()
-      ? [presentation.cardPart, ...(artworkPart ? [artworkPart] : [])]
-      : artworkPart
-        ? [{ type: 'text', text: presentation.content }, artworkPart]
-        : presentation.content
+    const content = spawnContent(presentation, species, Boolean(spawn.shiny))
     const message = await api.sendMessage(channelId, content)
     if (typeof message?.id !== 'string' || message.id.length === 0) {
       throw new Error('Harmony did not return a message ID for the spawn announcement')
@@ -326,17 +368,35 @@ export function createSpawnScheduler({
     spawn.message_id = message.id
   }
 
-  function chooseSelection(speciesId) {
+  function chooseSelection(speciesId, channelId = null) {
     if (speciesId !== undefined && speciesId !== null) {
       const species = catalog.find((entry) => entry.id === speciesId)
       if (!species) throw new RangeError(`Unknown species ID ${speciesId}`)
       return { species, rarity: species.rarity }
     }
-    return chooseSpawnSpecies({
-      species: catalog,
-      recentSpeciesIds: store.getRecentSpeciesIds(game.antiRepeatHistory),
-      random,
-    })
+
+    const encounter = channelId && encounters?.getPending
+      ? encounters.getPending(channelId)
+      : null
+    if (encounter?.kind === 'legendary') {
+      const legendaries = catalog.filter((entry) => entry.rarity === 'legendary')
+      if (legendaries.length === 0) throw new Error('No legendary species available')
+      const species = legendaries[sampleIndex(random, legendaries.length)]
+      return { species, rarity: species.rarity, encounter }
+    }
+
+    const rarityConfig = encounter?.kind === 'rare_boost'
+      ? applyRareBoost(RARITIES, encounter.multiplier)
+      : RARITIES
+    return {
+      ...chooseSpawnSpecies({
+        species: catalog,
+        recentSpeciesIds: store.getRecentSpeciesIds(game.antiRepeatHistory),
+        random,
+        rarityConfig,
+      }),
+      encounter,
+    }
   }
 
   async function announceNewSpawn(channelId, selection, { mode = 'ambient', roundRobinNext = null } = {}) {
@@ -357,11 +417,19 @@ export function createSpawnScheduler({
       maxActiveGameZoneSpawns: gameZoneConfig.maxActiveSpawns,
     })
     if (!result.created) return null
+    if (selection.encounter && typeof encounters?.consume === 'function') {
+      try {
+        encounters.consume(channelId)
+      } catch (error) {
+        log.error(`Failed to consume encounter in ${channelId}:`, error.message)
+      }
+    }
 
     pendingAnnouncements.add(result.spawn.id)
     expireAt(result.spawn)
     try {
       await publishSpawn(channelId, result.spawn, selection.species)
+      armHintTimer(result.spawn, selection.species)
       return result.spawn
     } catch (error) {
       clearExpiryTimer(result.spawn.id)
@@ -414,7 +482,7 @@ export function createSpawnScheduler({
     if (candidates.length === 0) return null
 
     const channelId = candidates[sampleIndex(random, candidates.length)]
-    return announceNewSpawn(channelId, chooseSelection(), { mode: 'ambient' })
+    return announceNewSpawn(channelId, chooseSelection(null, channelId), { mode: 'ambient' })
   }
 
   function chooseGameZoneChannel(candidates) {
@@ -449,7 +517,7 @@ export function createSpawnScheduler({
     }
 
     const { channelId, roundRobinNext } = chooseGameZoneChannel(candidates)
-    return announceNewSpawn(channelId, chooseSelection(), { mode: 'gamezone', roundRobinNext })
+    return announceNewSpawn(channelId, chooseSelection(null, channelId), { mode: 'gamezone', roundRobinNext })
   }
 
   async function resolveGameZoneChannels() {
@@ -500,7 +568,7 @@ export function createSpawnScheduler({
     const roundRobinNext = mode === 'gamezone' && index >= 0
       ? gameZoneChannels[(index + 1) % gameZoneChannels.length]
       : null
-    return announceNewSpawn(id, chooseSelection(speciesId), { mode, roundRobinNext })
+    return announceNewSpawn(id, chooseSelection(speciesId, id), { mode, roundRobinNext })
   }
 
   async function start() {
@@ -523,7 +591,11 @@ export function createSpawnScheduler({
       } catch (error) {
         log.error('Failed to expire spawn effects:', error.message)
       }
-      for (const spawn of store.getActiveSpawns()) expireAt(spawn)
+      for (const spawn of store.getActiveSpawns()) {
+        expireAt(spawn)
+        const species = catalog.find((entry) => entry.id === spawn.species_id)
+        if (species) armHintTimer(spawn, species)
+      }
       if (wantsAmbient) scheduleNextSpawn('ambient')
       if (wantsGameZone) {
         const configured = gameZoneConfig.channelIds.length > 0 || Boolean(gameZoneConfig.categoryId)
@@ -552,6 +624,7 @@ export function createSpawnScheduler({
     if (started) {
       started = false
       clearAllSpawnTimers()
+      for (const spawnId of hintTimers.keys()) clearHintTimer(spawnId)
       for (const spawnId of timers.keys()) clearExpiryTimer(spawnId)
       for (const spawnId of pendingAnnouncements) {
         try {

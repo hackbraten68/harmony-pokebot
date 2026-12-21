@@ -55,7 +55,7 @@ export function createCatchService({
     const result = transaction(() => {
       if (!ball) return { status: 'unknown_ball' }
 
-      const player = raw.prepare('SELECT id, username FROM users WHERE id = ?').get(id)
+      const player = raw.prepare('SELECT id, username, display_name FROM users WHERE id = ?').get(id)
       if (!player) return { status: 'not_registered' }
 
       if (raw.prepare('SELECT 1 FROM throws WHERE event_id = ?').get(event)) {
@@ -235,6 +235,7 @@ export function createCatchService({
         streakItems,
         instanceId,
         username: player.username,
+        displayName: player.display_name ?? player.username,
         channelId: channel,
         messageId: spawn.message_id,
       }

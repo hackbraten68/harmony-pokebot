@@ -265,7 +265,7 @@ export function createCaughtCard(
     title: shiny ? `✨ 🎉 SHINY ${name}! ✨` : `🎉 ${name}`,
     media: { kind: 'emoji', emoji: TYPE_EMOJIS[primaryType] ?? '🎉' },
     aside: { value: `+${reward}`, label: 'Coins' },
-    text: `Caught by ${username} with a ${ballName}`,
+    text: `Caught by **${username}** with a ${ballName}`,
     blocks: [
       ...(shiny
         ? [{

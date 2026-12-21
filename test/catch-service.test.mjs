@@ -226,6 +226,7 @@ test('notifies onCaught with the spawn message and player after the catch', () =
     assert.equal(notifications.length, 1)
     assert.equal(notifications[0].messageId, 'message-1')
     assert.equal(notifications[0].username, 'sam')
+    assert.equal(notifications[0].displayName, 'sam')
     assert.equal(notifications[0].ball.name, 'Poké Ball')
     assert.equal(notifications[0].species.name, 'pikachu')
   } finally {

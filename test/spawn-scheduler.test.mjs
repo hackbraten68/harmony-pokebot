@@ -102,6 +102,7 @@ async function withScheduler(run, options = {}) {
     clearTimeoutFn: clock.clearTimeoutFn,
     supportsCards: options.supportsCards ?? (() => false),
     effects: options.effects ?? null,
+    encounters: options.encounters ?? null,
     hype: options.hype ?? null,
     onFled: options.onFled ?? null,
     log: { log: () => {}, warn: () => {}, error: () => {} },
@@ -294,14 +295,30 @@ test('marks the spawn message as fled when the catch window runs out', async () 
     await scheduler.spawnNow('channel-1')
     assert.equal(editCalls.length, 0)
 
-    await clock.advance(120_000)
-    assert.equal(editCalls.length, 1)
+    await clock.advance(60_000)
+    assert.equal(editCalls.length, 1, 'one last-minute edit with the updated timer')
     assert.equal(editCalls[0][0], 'message-1')
-    assert.match(editCalls[0][1], /Bulbasaur/)
-    assert.equal(editCalls[0][1].split('\n').length, 1, 'the flee message is a one-liner')
+    assert.match(editCalls[0][1], /1 minute/)
+
+    await clock.advance(60_000)
+    assert.equal(editCalls.length, 2)
+    assert.equal(editCalls[1][0], 'message-1')
+    assert.match(editCalls[1][1], /Bulbasaur/)
+    assert.equal(editCalls[1][1].split('\n').length, 1, 'the flee message is a one-liner')
     assert.equal(fled.length, 1)
     assert.equal(fled[0].channel_id, 'channel-1')
   }, { onFled: (spawn) => fled.push(spawn) })
+})
+
+test('skips the last-minute edit when the spawn was already caught', async () => {
+  await withScheduler(async ({ database, clock, scheduler, editCalls }) => {
+    await scheduler.start()
+    const spawn = await scheduler.spawnNow('channel-1')
+    database.raw.prepare("UPDATE spawns SET status = 'caught' WHERE id = ?").run(spawn.id)
+
+    await clock.advance(60_000)
+    assert.equal(editCalls.length, 0)
+  })
 })
 
 test('prefers explicit game zone channel IDs over category discovery', async () => {
@@ -400,6 +417,45 @@ test('rotates round-robin across game zone channels and persists the cursor', as
         spawnMinMs: 1_000,
         spawnMaxMs: 1_000,
       },
+    },
+  })
+})
+
+test('consumes a queued encounter on the next spawn', async () => {
+  const pending = new Map([['game-a', { kind: 'legendary' }]])
+  const encounters = {
+    getPending: (channelId) => pending.get(channelId) ?? null,
+    consume: (channelId) => pending.delete(channelId),
+  }
+  const catalog = [
+    {
+      id: 1,
+      name: 'bulbasaur',
+      rarity: 'common',
+      artwork: { normal: null, shiny: null },
+      artworkFallbacks: { normal: null, shiny: null },
+    },
+    {
+      id: 150,
+      name: 'mewtwo',
+      rarity: 'legendary',
+      artwork: { normal: null, shiny: null },
+      artworkFallbacks: { normal: null, shiny: null },
+    },
+  ]
+  await withScheduler(async ({ clock, scheduler, sendCalls }) => {
+    await scheduler.start()
+    await clock.advance(1_000)
+    assert.equal(sendCalls.length, 1)
+    assert.equal(sendCalls[0][0], 'game-a')
+    assert.match(String(sendCalls[0][1]), /Mewtwo/)
+    assert.equal(pending.size, 0, 'the lure is consumed by its spawn')
+  }, {
+    encounters,
+    catalog,
+    config: {
+      spawnMode: 'gamezone',
+      gameZone: { channelIds: ['game-a'], spawnMinMs: 1_000, spawnMaxMs: 1_000 },
     },
   })
 })

@@ -27,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'whoami', 'help'],
+    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -119,6 +119,52 @@ test('/use consumes an item and refreshes spawn timers', () => {
       ),
       /Spawns ×1\.5 for 15 min/,
     )
+
+    const announceCalls = []
+    const cardDependencies = {
+      ...dependencies,
+      capabilities: ['cards'],
+      lureAnnouncer: {
+        announce: async (payload) => { announceCalls.push(payload) },
+      },
+    }
+    next = {
+      status: 'used',
+      item: { id: 'rare-lure', name: 'Rare Lure', emoji: '🧲', effect: { kind: 'rare_boost' } },
+      encounter: { kind: 'rare_boost', multiplier: 2 },
+    }
+    const rareCard = executeSlashCommand(
+      interaction('use', undefined, [{ name: 'item', type: 3, value: 'rare-lure' }]),
+      cardDependencies,
+    )
+    assert.equal(rareCard[0].type, 'card')
+    assert.equal(rareCard[0].aside.value, '×2')
+    assert.equal(rareCard[0].blocks[0].items[0].value, 'Rare boost ×2')
+    assert.equal(announceCalls.length, 1)
+    assert.equal(announceCalls[0].encounter.kind, 'rare_boost')
+    assert.deepEqual(announceCalls[0].trainer, { id: 'user-1', name: 'alice' })
+
+    next = {
+      status: 'used',
+      item: { id: 'legendary-lure', name: 'Legendary Lure', emoji: '🌟', effect: { kind: 'legendary_encounter' } },
+      encounter: { kind: 'legendary' },
+    }
+    const legendaryCard = executeSlashCommand(
+      interaction('use', undefined, [{ name: 'item', type: 3, value: 'legendary-lure' }]),
+      cardDependencies,
+    )
+    assert.equal(legendaryCard[0].aside.value, 'Legendary')
+    assert.equal(announceCalls.length, 2)
+    assert.equal(announceCalls[1].encounter.kind, 'legendary')
+
+    next = { status: 'weekly_limit' }
+    assert.match(
+      executeSlashCommand(
+        interaction('use', undefined, [{ name: 'item', type: 3, value: 'legendary-lure' }]),
+        cardDependencies,
+      ),
+      /already used this week/,
+    )
   })
 })
 
@@ -144,13 +190,20 @@ test('/bal and /stats show private player data and ask unregistered players to s
     assert.deepEqual(balCard[0].media, { kind: 'user', user: 'user-1' })
     assert.equal(balCard[0].blocks[0].items[0].value, '200')
 
+    const namedCard = executeSlashCommand(
+      interaction('bal', { id: 'user-1', username: 'alice', display_name: 'Alice the Great' }),
+      cardDependencies,
+    )
+    assert.equal(namedCard[0].title, '💰 Alice the Great')
+
     const statsCard = executeSlashCommand(interaction('stats'), cardDependencies)
     assert.equal(statsCard[0].type, 'card')
     assert.equal(statsCard[0].title, '📊 alice')
+    assert.ok(statsCard[0].blocks.every((block) => block.items.length <= 6))
     assert.ok(
-      statsCard[0].blocks[0].items.some(
-        (item) => item.label === 'Unique species' && item.value === '0/151',
-      ),
+      statsCard[0].blocks
+        .flatMap((block) => block.items)
+        .some((item) => item.label === 'Unique species' && item.value === '0/151'),
     )
   })
 })
@@ -164,6 +217,7 @@ test('/shop lists the ball prices and /buy purchases atomically', () => {
     assert.match(shop, /Poké Ball – 25 coins/)
     assert.match(shop, /Great Ball – 75 coins/)
     assert.match(shop, /Ultra Ball – 200 coins/)
+    assert.match(shop, /Rare Lure – 750 coins/)
     assert.doesNotMatch(shop, /Master Ball/)
     assert.match(shop, /Your coins: 200/)
 
@@ -190,6 +244,9 @@ test('/shop lists the ball prices and /buy purchases atomically', () => {
     const shopCard = executeSlashCommand(interaction('shop'), cardDependencies)
     assert.equal(shopCard[0].type, 'card')
     assert.equal(shopCard[0].title, '🛒 Shop')
+    assert.equal(shopCard[0].blocks.length, 2)
+    assert.ok(shopCard[0].blocks.every((block) => block.items.length <= 6))
+    assert.ok(shopCard[0].blocks[1].items.some((item) => item.label.includes('Rare Lure')))
 
     store.registerPlayer({ id: 'user-2', username: 'bob' })
     const buyCard = executeSlashCommand(
@@ -525,13 +582,13 @@ test('/spawn is admin-only and /whoami reveals the caller ID', () => {
 
 test('/top shows the requested leaderboard', () => {
   withStore(({ store }) => {
-    store.registerPlayer({ id: 'user-1', username: 'alice' })
-    store.registerPlayer({ id: 'user-2', username: 'bob' })
+    store.registerPlayer({ id: 'user-1', username: 'alice', displayName: 'Alice the Great' })
+    store.registerPlayer({ id: 'user-2', username: 'bob', displayName: 'Bob' })
     store.purchaseItems({ userId: 'user-2', item: 'pokeball', quantity: 1, unitPrice: 25, eventId: 'e1' })
 
     const coins = executeSlashCommand(interaction('top'), { playerStore: store })
     assert.match(coins, /Leaderboard – Coins/)
-    assert.match(coins, /1\. alice – 200\n2\. bob – 175/)
+    assert.match(coins, /1\. Alice the Great – 200\n2\. Bob – 175/)
 
     const dex = executeSlashCommand(interaction('top', undefined, [{ name: 'board', type: 3, value: 'dex' }]), { playerStore: store })
     assert.match(dex, /Leaderboard – Pokédex/)
@@ -549,8 +606,8 @@ test('/top shows the requested leaderboard', () => {
     assert.equal(cardReply[0].title, '🏆 Coins')
     assert.equal(cardReply[0].blocks[0].kind, 'ranking')
     assert.deepEqual(cardReply[0].blocks[0].items, [
-      { rank: 1, name: 'alice', value: '200', progress: 1 },
-      { rank: 2, name: 'bob', value: '175', progress: 0.875 },
+      { rank: 1, name: 'Alice the Great', value: '200', progress: 1 },
+      { rank: 2, name: 'Bob', value: '175', progress: 0.875 },
     ])
 
     const dexCard = executeSlashCommand(
@@ -559,6 +616,69 @@ test('/top shows the requested leaderboard', () => {
     )
     assert.equal(dexCard[0].title, '🏆 Pokédex')
     assert.equal(dexCard[0].blocks[0].items[0].value, '0/151')
+  })
+})
+
+test('/research lists quests and claims rewards', () => {
+  withStore(({ store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    let claimResult = {
+      status: 'claimed',
+      quest: { text: 'Catch 2 Pokémon', target: 2 },
+      points: 10,
+      items: { greatball: 1 },
+    }
+    const questService = {
+      getQuests: () => ({
+        day: '2026-01-01',
+        points: 5,
+        quests: [
+          {
+            slot: 1,
+            quest: { id: 'a', text: 'Catch 2 Pokémon', target: 2, reward: { points: 10 } },
+            progress: 1,
+            claimed: false,
+            complete: false,
+          },
+          {
+            slot: 2,
+            quest: { id: 'b', text: 'Catch a Shiny', target: 1, reward: { points: 5, items: { greatball: 1 } } },
+            progress: 1,
+            claimed: false,
+            complete: true,
+          },
+        ],
+      }),
+      claim: () => claimResult,
+      recordCatch: () => [],
+    }
+    const dependencies = { playerStore: store, questService, capabilities: new Set(['cards']) }
+
+    const list = executeSlashCommand(interaction('research'), dependencies)
+    assert.equal(list[0].type, 'card')
+    assert.equal(list[0].aside.value, '5')
+    assert.match(list[0].blocks[0].items[0].value, /1\/2/)
+    assert.match(list[0].blocks[0].items[1].value, /Ready/)
+
+    const claim = executeSlashCommand(
+      interaction('research', undefined, [{ name: 'claim', type: 4, value: 2 }]),
+      dependencies,
+    )
+    assert.equal(claim[0].type, 'card')
+    assert.equal(claim[0].aside.value, '+10')
+
+    claimResult = {
+      status: 'not_complete',
+      quest: { text: 'Catch 2 Pokémon', target: 2 },
+      progress: 1,
+    }
+    assert.match(
+      executeSlashCommand(
+        interaction('research', undefined, [{ name: 'claim', type: 4, value: 1 }]),
+        dependencies,
+      ),
+      /Not done yet/,
+    )
   })
 })
 

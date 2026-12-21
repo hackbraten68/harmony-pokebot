@@ -181,6 +181,7 @@ spawn announcements and their public catch/flee edits.
 | `/dex [filter] [detail] [grid]` | private | Summary, filtered sprite list or 151 grid |
 | `/catch [ball]` | private reply, public result | Throw at the active spawn |
 | `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
+| `/research [claim]` | private | Daily field research quests and rewards |
 | `/whoami` | private | Show your Harmony user ID |
 | `/spawn [species]` | admin | Force a spawn in the current channel |
 
@@ -202,11 +203,14 @@ The most useful overrides for a live server:
 | `SPAWN_CHANNELS` | empty (all visible text channels) | Optional channel-ID allow-list; `*` also means all |
 | `ANTI_REPEAT_HISTORY` | `10` | Recent species excluded from the next spawn |
 | `SAFARI_CHANNEL_IDS` | empty | Channels where Safari Zone flee lines may appear |
+| `LURE_ANNOUNCEMENT_CHANNEL_IDS` | empty | Channels notified when a lure is activated |
 | `SPAWN_EFFECT_MAX_MULTIPLIER` | `4` | Cap for item × event spawn-rate multipliers |
 | `HYPE_ENABLED` / `HYPE_MAX_MULTIPLIER` | `true` / `2` | Faster spawns while many trainers are active |
 | `HYPE_ANNOUNCEMENT_CHANNEL_ID` | empty | Channel for hype level-up cards |
 | `STREAK_COIN_STEP` / `STREAK_COIN_CAP` | `2` / `25` | Catch-streak coin bonus |
 | `DAILY_COIN_GROWTH` / `DAILY_MAX_STREAK` | `10` / `30` | Daily streak reward growth and prestige length |
+| `MESSAGE_RETENTION_DAYS` | `30` | Delete bot-owned Harmony messages after this age |
+| `SPAWN_RETENTION_DAYS` / `TRANSACTION_RETENTION_DAYS` | `90` / `365` | Local SQLite history pruning |
 | `POKEDEX_ASSET_BASE_URL` | GitHub raw path | Host for the checked-in `assets/pokedex/` PNGs |
 | `POKEBALL_EMOJI_NAME`, `GREATBALL_EMOJI_NAME`, `ULTRABALL_EMOJI_NAME` | ball IDs | Uploaded Harmony emoji names; missing emojis fall back to text |
 | `ADMIN_USER_IDS` | empty | Harmony user IDs allowed to use `/spawn` |
@@ -299,6 +303,10 @@ See [`docs/POKEDEX.md`](docs/POKEDEX.md).
   Docker users can call `docker compose exec bot npm run db:backup`.
 - Shut the bot down cleanly so pending REST calls are cancelled, the gateway is
   closed and SQLite is closed exactly once.
+- Retention runs at startup and every `RETENTION_INTERVAL_HOURS`: it deletes
+  bot-owned Harmony messages older than `MESSAGE_RETENTION_DAYS`, prunes local
+  spawn/throw/transaction history, then checkpoints the WAL. Failed API
+  deletions keep their row so the message ID is retried instead of leaked.
 - The bot makes only outgoing connections. In Docker no ports need publishing;
   on any host it needs network access to the Harmony gateway and REST API plus
   write access to `./data`.

@@ -3,6 +3,7 @@ import { loadConfig } from './config.mjs'
 import { createGateway } from './gateway.mjs'
 import { openDatabase } from './db.mjs'
 import { createPlayerStore } from './player-store.mjs'
+import { createQuestService } from './quest-service.mjs'
 import { executeSlashCommand, isPublicSlashCommand, SLASH_COMMANDS } from './slash-commands.mjs'
 import { createShutdownHandler } from './shutdown.mjs'
 import { createSpawnStore } from './spawn-store.mjs'
@@ -14,9 +15,12 @@ import { createEmojiCatalog } from './emoji-catalog.mjs'
 import { createPokedexAssets } from './pokedex-assets.mjs'
 import { supportsCards } from './cards.mjs'
 import { createEffectStore } from './effect-store.mjs'
+import { createEncounterStore } from './encounter-store.mjs'
 import { createItemService } from './item-service.mjs'
 import { grantItemsOnce } from './grants.mjs'
 import { createHypeCard, createHypeTracker } from './hype.mjs'
+import { createLureAnnouncer } from './lure-announcer.mjs'
+import { createRetention } from './retention.mjs'
 
 const config = loadConfig()
 const api = createApi(config)
@@ -27,8 +31,10 @@ const playerStore = createPlayerStore(database, {
 })
 const spawnStore = createSpawnStore(database)
 const effectStore = createEffectStore(database)
+const encounterStore = createEncounterStore(database)
 const emojiCatalog = createEmojiCatalog({ api, names: config.emojiNames, log: console })
 const pokedexAssets = createPokedexAssets({ baseUrl: config.pokedexAssetBaseUrl })
+const questService = createQuestService({ database, playerStore })
 const starterGrant = grantItemsOnce({
   database,
   playerStore,
@@ -46,16 +52,23 @@ const hypeTracker = createHypeTracker({
 let announcedHypeMultiplier = 1
 
 let capabilities = new Set()
+const lureAnnouncer = createLureAnnouncer({
+  api,
+  channelIds: config.lureAnnouncementChannelIds,
+  supportsCards: () => supportsCards(capabilities),
+})
 const spawnScheduler = createSpawnScheduler({
   store: spawnStore,
   api,
   config,
   effects: effectStore,
+  encounters: encounterStore,
   hype: () => (config.hype.enabled ? hypeTracker.multiplier() : 1),
   onFled: (spawn) => playerStore.resetStreaksForSpawn(spawn.id),
   supportsCards: () => supportsCards(capabilities),
 })
-const itemService = createItemService({ database, playerStore, effectStore })
+const itemService = createItemService({ database, playerStore, effectStore, encounterStore })
+const retention = createRetention({ database, api, config: config.retention })
 const catchService = createCatchService({
   database,
   config,
@@ -66,6 +79,7 @@ const catchService = createCatchService({
   onCaught: ({
     messageId,
     username,
+    displayName,
     ball,
     species,
     shiny,
@@ -85,7 +99,7 @@ const catchService = createCatchService({
         if (supportsCards(capabilities)) {
           const caughtCard = createCaughtCard(species, {
             shiny,
-            username,
+            username: displayName ?? username,
             ballName: ball.name,
             reward,
             firstCatch,
@@ -99,7 +113,7 @@ const catchService = createCatchService({
         }
         const presentation = createCaughtPresentation(species, {
           shiny,
-          username,
+          username: displayName ?? username,
           ballName: ball.name,
           emojiPart: emojiCatalog.part(ball.id),
           spritePart,
@@ -146,6 +160,8 @@ const gateway = createGateway({
           config,
           capabilities,
           itemService,
+          lureAnnouncer,
+          questService,
         })
       } catch (err) {
         console.error(`Slash command "${d.data?.name ?? 'unknown'}" failed:`, err.message)
@@ -181,6 +197,13 @@ const gateway = createGateway({
                 : `🔥 Hype level up! ${hype.activeUsers} trainers active · spawns ${hype.multiplier}× faster`
               api
                 .sendMessage(config.hype.announcementChannelId, content)
+                .then((message) => {
+                  if (typeof message?.id !== 'string') return
+                  database.raw
+                    .prepare(`INSERT INTO bot_messages (id, channel_id, purpose, sent_at)
+                      VALUES (?, ?, 'hype', ?) ON CONFLICT(id) DO NOTHING`)
+                    .run(message.id, config.hype.announcementChannelId, new Date().toISOString())
+                })
                 .catch((err) => console.error('Failed to announce hype:', err.message))
             }
           }
@@ -209,9 +232,25 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   })
 }
 
+function runRetention() {
+  retention
+    .runOnce()
+    .then((result) => {
+      if (result.messages || result.spawns || result.transactions) {
+        console.log(
+          `Retention: ${result.messages} messages, ${result.spawns} spawns, ${result.transactions} transactions removed`,
+        )
+      }
+    })
+    .catch((error) => console.error('Retention failed:', error.message))
+}
+
 try {
   await spawnScheduler.start()
   gateway.start()
+  runRetention()
+  const retentionTimer = setInterval(runRetention, config.retention.intervalMs)
+  retentionTimer.unref?.()
 } catch (error) {
   console.error('Bot startup failed:', error.message)
   shutdown('startup-failure')

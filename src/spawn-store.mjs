@@ -163,6 +163,13 @@ export function createSpawnStore(database) {
     return raw.prepare("SELECT * FROM spawns WHERE status = 'active' ORDER BY spawned_at, id").all()
   }
 
+  function isSpawnActive(spawnId) {
+    const id = assertText(spawnId, 'spawn ID')
+    return Boolean(
+      raw.prepare("SELECT 1 FROM spawns WHERE id = ? AND status = 'active'").get(id),
+    )
+  }
+
   function getActiveSpawnCount(mode = 'ambient') {
     if (!SPAWN_MODES.has(mode)) throw new TypeError('spawn mode is invalid')
     return raw
@@ -191,6 +198,7 @@ export function createSpawnStore(database) {
     expireOverdueSpawns,
     expireUndeliveredSpawns,
     getActiveSpawns,
+    isSpawnActive,
     getActiveSpawnCount,
     getGameZoneCursor,
     setGameZoneCursor,

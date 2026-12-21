@@ -74,6 +74,10 @@ rewards live in `src/catch-service.mjs` and the `/catch` command.
 - On delivery failure, the scheduler marks the spawn `expired`. A spawn without
   a persisted message ID is also expired on restart, so it is never blindly
   reannounced. Successful active spawns recover their existing expiry timers.
+- One minute before expiry the spawn message is edited once with the updated
+  timer (`⏳ Time remaining: 1 minute`). Harmony has no live countdown, and a
+  single edit stays far below the rate limit. The edit is skipped when the
+  spawn was already caught, and it is re-armed after a restart.
 - Expiry updates the SQLite status to `expired` and edits the original spawn
   message to `💨 <name> fled!` (keeping its artwork). When a player catches the
   Pokémon instead, the status becomes `caught` and the catch command edits the

@@ -134,8 +134,11 @@ test('full catch flow updates state and the spawn message exactly once', async (
     assert.equal(database.raw.prepare('SELECT status FROM spawns WHERE id = ?').get(spawn.id).status, 'caught')
 
     // The spawn's own expiry timer must not announce a flee afterwards.
+    // Later spawns may produce their own messages and hint edits.
     await clock.advance(120_000)
-    assert.equal(editCalls.length, 1)
+    const caughtMessageEdits = editCalls.filter(([id]) => id === 'message-1')
+    assert.equal(caughtMessageEdits.length, 1)
+    assert.doesNotMatch(caughtMessageEdits[0][1], /fled/)
   } finally {
     scheduler.stop()
     database.close()

@@ -50,6 +50,13 @@ While many trainers chat, the server enters **hype** and wild Pokémon appear
 faster (up to 2×). Hype never changes rarity, shiny odds or catch chances; a
 card in the trainer lounge announces each new hype level.
 
+## Field research
+
+`/research` shows three daily quests per UTC day: catch Pokémon, catch a type,
+catch a rarity, reach a streak, or find a shiny. They rotate at midnight UTC.
+Completed quests are claimed with `/research claim:<slot>` and pay research
+points plus occasional items. Rare quests (shiny, legendary) pay much more.
+
 ## Daily rewards
 
 `/daily` can be claimed once per UTC day. Consecutive days build a streak: the
@@ -70,6 +77,12 @@ unchanged.
 
 New trainers start with 2 Razz Berries and 1 Nanab Berry.
 
+Two special lures use a separate slot and can run alongside a berry:
+
+- **Rare Lure** – the next spawn in the channel has boosted Rare odds.
+- **Legendary Lure** – the next spawn is a guaranteed Legendary, once per
+  week per server.
+
 ## Commands
 
 | Command | Purpose |
@@ -85,6 +98,7 @@ New trainers start with 2 Razz Berries and 1 Nanab Berry.
 | `/dex [filter] [detail] [grid]` | Private Pokédex: summary, sprite list or 151 grid |
 | `/catch [ball]` | Throw at the active spawn |
 | `/top [coins\|dex\|shinies\|streak]` | Server leaderboard |
+| `/research [claim]` | Daily quests and rewards |
 | `/whoami` | Show your user ID |
 
 Admin-only: `/spawn [species]` forces a spawn by name or National Dex number.

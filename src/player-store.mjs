@@ -70,20 +70,23 @@ export function createPlayerStore(
     return { id: player.id, username: player.username, coins: player.coins, inventory }
   }
 
-  function registerPlayer({ id, username } = {}) {
+  function registerPlayer({ id, username, displayName } = {}) {
     const userId = assertText(id, 'user ID')
     const name = assertText(username, 'username')
+    const shown = displayName === undefined || displayName === null || String(displayName).trim() === ''
+      ? name
+      : assertText(displayName, 'display name')
     return transaction(() => {
       const created = raw
-        .prepare(`INSERT INTO users (id, username, coins, created_at)
-          VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-        .run(userId, name, startingCoins, now().toISOString()).changes === 1
+        .prepare(`INSERT INTO users (id, username, display_name, coins, created_at)
+          VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .run(userId, name, shown, startingCoins, now().toISOString()).changes === 1
 
       if (created) {
         const insertItem = raw.prepare('INSERT INTO inventory (user_id, item, count) VALUES (?, ?, ?)')
         for (const [item, quantity] of initialItems) insertItem.run(userId, item, quantity)
       } else {
-        raw.prepare('UPDATE users SET username = ? WHERE id = ?').run(name, userId)
+        raw.prepare('UPDATE users SET username = ?, display_name = ? WHERE id = ?').run(name, shown, userId)
       }
 
       return { created, player: getBalance(userId) }
@@ -299,26 +302,30 @@ export function createPlayerStore(
     if (!Number.isSafeInteger(limit) || limit <= 0) throw new TypeError('limit must be a positive integer')
     if (board === 'coins') {
       return raw
-        .prepare('SELECT username, coins AS value FROM users ORDER BY coins DESC, username ASC LIMIT ?')
+        .prepare(`SELECT COALESCE(display_name, username) AS username, coins AS value
+          FROM users ORDER BY coins DESC, COALESCE(display_name, username) ASC LIMIT ?`)
         .all(limit)
     }
     if (board === 'dex') {
       return raw
-        .prepare(`SELECT u.username,
+        .prepare(`SELECT COALESCE(u.display_name, u.username) AS username,
             (SELECT COUNT(*) FROM dex d WHERE d.user_id = u.id) AS value
-          FROM users u ORDER BY value DESC, u.username ASC LIMIT ?`)
+          FROM users u
+          ORDER BY value DESC, COALESCE(u.display_name, u.username) ASC LIMIT ?`)
         .all(limit)
     }
     if (board === 'shinies') {
       return raw
-        .prepare(`SELECT u.username,
+        .prepare(`SELECT COALESCE(u.display_name, u.username) AS username,
             (SELECT COALESCE(SUM(p.shiny), 0) FROM pokemon_instances p WHERE p.owner_id = u.id) AS value
-          FROM users u ORDER BY value DESC, u.username ASC LIMIT ?`)
+          FROM users u
+          ORDER BY value DESC, COALESCE(u.display_name, u.username) ASC LIMIT ?`)
         .all(limit)
     }
     if (board === 'streak') {
       return raw
-        .prepare('SELECT username, best_catch_streak AS value FROM users ORDER BY value DESC, username ASC LIMIT ?')
+        .prepare(`SELECT COALESCE(display_name, username) AS username, best_catch_streak AS value
+          FROM users ORDER BY value DESC, COALESCE(display_name, username) ASC LIMIT ?`)
         .all(limit)
     }
     throw new TypeError(`unknown leaderboard: ${board}`)
