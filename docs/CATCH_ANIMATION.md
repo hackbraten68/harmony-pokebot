@@ -73,11 +73,11 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
   - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v2.gif`
   - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v2.gif`
 - **Per-ball assets** follow the same pattern, named
-  `catch-<ball>-success-v<n>.gif` / `catch-<ball>-fail-v<n>.gif` (for example
-  `catch-greatball-success-v1.gif`). They are wired through environment
-  variables, not code:
-  `CATCH_ANIMATION_GREATBALL_SUCCESS_URL`, `..._FAIL_URL`, and the same for
-  `POKEBALL`, `ULTRABALL` and `MASTERBALL`. See `.env.example`.
+  `catch-<ball>-success-v<n>.gif` / `catch-<ball>-fail-v<n>.gif`. Great Ball,
+  Ultra Ball and Master Ball ship as `-v1` and are the built-in defaults for
+  those balls; Poké Ball uses the generic animation. Every ball can be
+  overridden with `CATCH_ANIMATION_<BALL>_SUCCESS_URL` / `..._FAIL_URL`. See
+  `.env.example`.
 - `/catch` attaches the matching GIF as a `file` part (`fileType: image`) on
   actual throws (`caught` or `miss`), and answers with plain text on guard
   responses (`no_spawn`, `cooldown`, `limit`, `no_ball`, etc.). Set
@@ -105,15 +105,13 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
 - Per-species animations (with the Pokémon sprite) are not part of the agreed
   product variant and would need considerably more hosting space.
 
-## Planned improvements: visual polish & type-based biome backgrounds
+## Planned improvements: type-based biome backgrounds
 
-The polished `v2` generic animations are in use, and per-ball GIFs can be
-added without code changes. Two visual upgrades remain planned:
+The polished `v2` generic animations are in use, and Great Ball, Ultra Ball
+and Master Ball have their own `v1` GIFs. Poké Ball still uses the generic
+animation. The remaining planned upgrade is:
 
-1. **Ball-specific animation sets:** Great Ball, Ultra Ball and Master Ball
-   GIFs for each ball, then wire them via the `CATCH_ANIMATION_<BALL>_*_URL`
-   variables. Missing ones fall back to the generic animation.
-2. **Type-matched biome backgrounds:** instead of using a single grass scene for
+1. **Type-matched biome backgrounds:** instead of using a single grass scene for
    every encounter, select the background GIF according to the Pokémon's type
    (`species.types` in `src/data/pokemon-gen1.json`, with optional per-species
    overrides):

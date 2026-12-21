@@ -54,11 +54,28 @@ function parseAnimationUrl(raw, fallback, label = 'URL') {
   return trimmed
 }
 
+const ANIMATION_ASSET_BASE =
+  'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations'
+
 export const DEFAULT_CATCH_ANIMATION_URLS = Object.freeze({
-  success:
-    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v2.gif',
-  fail:
-    'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v2.gif',
+  success: `${ANIMATION_ASSET_BASE}/catch-generic-success-v2.gif`,
+  fail: `${ANIMATION_ASSET_BASE}/catch-generic-fail-v2.gif`,
+  // Balls with their own bundled GIF. Poké Ball intentionally has none and
+  // uses the generic animation.
+  byBall: Object.freeze({
+    greatball: Object.freeze({
+      success: `${ANIMATION_ASSET_BASE}/catch-greatball-success-v1.gif`,
+      fail: `${ANIMATION_ASSET_BASE}/catch-greatball-fail-v1.gif`,
+    }),
+    ultraball: Object.freeze({
+      success: `${ANIMATION_ASSET_BASE}/catch-ultraball-success-v1.gif`,
+      fail: `${ANIMATION_ASSET_BASE}/catch-ultraball-fail-v1.gif`,
+    }),
+    masterball: Object.freeze({
+      success: `${ANIMATION_ASSET_BASE}/catch-masterball-success-v1.gif`,
+      fail: `${ANIMATION_ASSET_BASE}/catch-masterball-fail-v1.gif`,
+    }),
+  }),
 })
 
 // Ball-specific GIF first, then the generic default. An explicit "off" (null)
@@ -269,17 +286,18 @@ export function createGameConfig(env = {}) {
       byBall: Object.fromEntries(
         Object.keys(BALLS).map((id) => {
           const prefix = `CATCH_ANIMATION_${id.toUpperCase()}`
+          const ballDefaults = DEFAULT_CATCH_ANIMATION_URLS.byBall?.[id]
           return [
             id,
             {
               success: parseAnimationUrl(
                 env[`${prefix}_SUCCESS_URL`],
-                defaultAnimationSuccess,
+                ballDefaults?.success ?? defaultAnimationSuccess,
                 `${prefix}_SUCCESS_URL`,
               ),
               fail: parseAnimationUrl(
                 env[`${prefix}_FAIL_URL`],
-                defaultAnimationFail,
+                ballDefaults?.fail ?? defaultAnimationFail,
                 `${prefix}_FAIL_URL`,
               ),
             },

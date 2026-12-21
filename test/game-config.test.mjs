@@ -89,6 +89,17 @@ test('configures default catch animation URLs and supports overriding or disabli
   const defaults = createGameConfig({})
   assert.equal(defaults.catchAnimations.success, DEFAULT_CATCH_ANIMATION_URLS.success)
   assert.equal(defaults.catchAnimations.fail, DEFAULT_CATCH_ANIMATION_URLS.fail)
+  for (const ball of ['greatball', 'ultraball', 'masterball']) {
+    assert.equal(
+      defaults.catchAnimations.byBall[ball].success,
+      DEFAULT_CATCH_ANIMATION_URLS.byBall[ball].success,
+    )
+    assert.equal(
+      defaults.catchAnimations.byBall[ball].fail,
+      DEFAULT_CATCH_ANIMATION_URLS.byBall[ball].fail,
+    )
+  }
+  assert.equal(defaults.catchAnimations.byBall.pokeball.success, DEFAULT_CATCH_ANIMATION_URLS.success)
 
   const disabled = createGameConfig({
     CATCH_ANIMATION_SUCCESS_URL: 'off',
@@ -97,12 +108,18 @@ test('configures default catch animation URLs and supports overriding or disabli
   assert.equal(disabled.catchAnimations.success, null)
   assert.equal(disabled.catchAnimations.fail, null)
   assert.equal(disabled.catchAnimations.byBall.pokeball.success, null)
+  assert.equal(
+    disabled.catchAnimations.byBall.greatball.success,
+    DEFAULT_CATCH_ANIMATION_URLS.byBall.greatball.success,
+    'generic off does not disable ball-specific defaults',
+  )
 
   const custom = createGameConfig({
     CATCH_ANIMATION_SUCCESS_URL: 'https://cdn.example.com/success.gif',
   })
   assert.equal(custom.catchAnimations.success, 'https://cdn.example.com/success.gif')
   assert.equal(custom.catchAnimations.fail, DEFAULT_CATCH_ANIMATION_URLS.fail)
+  assert.equal(custom.catchAnimations.byBall.pokeball.success, 'https://cdn.example.com/success.gif')
 
   assert.throws(
     () => createGameConfig({ CATCH_ANIMATION_FAIL_URL: 'not-a-url' }),
@@ -120,7 +137,7 @@ test('resolves per-ball catch animations with a generic fallback', () => {
   )
   assert.equal(
     config.catchAnimations.byBall.greatball.fail,
-    DEFAULT_CATCH_ANIMATION_URLS.fail,
+    DEFAULT_CATCH_ANIMATION_URLS.byBall.greatball.fail,
   )
   assert.equal(
     config.catchAnimations.byBall.pokeball.success,
@@ -132,6 +149,10 @@ test('resolves per-ball catch animations with a generic fallback', () => {
   )
   assert.equal(
     resolveCatchAnimation(config.catchAnimations, 'ultraball', 'success'),
+    DEFAULT_CATCH_ANIMATION_URLS.byBall.ultraball.success,
+  )
+  assert.equal(
+    resolveCatchAnimation(config.catchAnimations, 'pokeball', 'success'),
     DEFAULT_CATCH_ANIMATION_URLS.success,
   )
 
