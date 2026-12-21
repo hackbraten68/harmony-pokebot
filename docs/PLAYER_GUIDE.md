@@ -61,6 +61,10 @@ points plus occasional items. Rare quests (shiny, legendary) pay much more.
 Spend the points with `/exchange`: it lists the offers (berries, lures, Rare
 and Legendary Lures) and redeems one with `/exchange item:<name>`.
 
+`/craft` turns berries and balls into stronger lures: it lists the recipes and
+crafts one with `/craft recipe:<name>`. Missing ingredients are shown per item,
+and a failed craft never consumes anything.
+
 ## Daily rewards
 
 `/daily` can be claimed once per UTC day. Consecutive days build a streak: the
@@ -104,6 +108,7 @@ Two special lures use a separate slot and can run alongside a berry:
 | `/top [coins\|dex\|shinies\|streak]` | Server leaderboard |
 | `/research [claim]` | Daily quests and rewards |
 | `/exchange [item]` | Spend research points on items |
+| `/craft [recipe]` | Craft items from ingredients |
 | `/whoami` | Show your user ID |
 
 Admin-only: `/spawn [species]` forces a spawn by name or National Dex number.

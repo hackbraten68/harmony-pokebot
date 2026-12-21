@@ -183,6 +183,7 @@ spawn announcements and their public catch/flee edits.
 | `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
 | `/research [claim]` | private | Daily field research quests and rewards |
 | `/exchange [item]` | private | Spend research points on berries and lures |
+| `/craft [recipe]` | private | Craft lures from berries and balls |
 | `/whoami` | private | Show your Harmony user ID |
 | `/spawn [species]` | admin | Force a spawn in the current channel |
 

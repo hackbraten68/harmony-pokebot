@@ -1,0 +1,19 @@
+{
+  "recipes": [
+    {
+      "id": "lure",
+      "result": { "item": "lure", "quantity": 1 },
+      "ingredients": { "razz-berry": 2, "pokeball": 1 }
+    },
+    {
+      "id": "rare-lure",
+      "result": { "item": "rare-lure", "quantity": 1 },
+      "ingredients": { "lure": 1, "nanab-berry": 3, "greatball": 1 }
+    },
+    {
+      "id": "legendary-lure",
+      "result": { "item": "legendary-lure", "quantity": 1 },
+      "ingredients": { "rare-lure": 3, "ultraball": 2 }
+    }
+  ]
+}

@@ -41,6 +41,8 @@ what is playable today.
 - Daily field research: deterministic quests, catch-driven progress, research
   points and item rewards.
 - Oak's Exchange: research points redeemable for berries and encounter lures.
+- Crafting: berries and balls combine into lures; recipes live in
+  `src/data/recipes.json`.
 - Catch-streak rewards with coin bonuses, milestone balls and a `/top` board.
 - Daily streak with UTC-day rewards, 7/14/21/30 milestones, Master Ball and
   prestige titles at day 30.

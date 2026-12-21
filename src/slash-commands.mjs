@@ -12,6 +12,7 @@ import {
 } from './config.mjs'
 import { ITEM_CHOICES, listItems, resolveItem } from './items.mjs'
 import { EXCHANGE_CHOICES } from './exchange.mjs'
+import { CRAFTING_CHOICES, ingredientSummary, itemEmoji, itemLabel } from './crafting.mjs'
 import { getPokemonById, POKEMON_SPECIES } from './pokemon.mjs'
 import { pokemonDisplayName } from './pokemon-catalog.mjs'
 import { createPokedexAssets, POKEDEX_DETAIL_LIMIT } from './pokedex-assets.mjs'
@@ -193,6 +194,20 @@ export const SLASH_COMMANDS = Object.freeze([
     required_permissions: Object.freeze([]),
   }),
   Object.freeze({
+    name: 'craft',
+    description: 'Craft items from ingredients',
+    options: Object.freeze([
+      Object.freeze({
+        type: 3,
+        name: 'recipe',
+        description: 'Recipe to craft (default: list recipes)',
+        required: false,
+        choices: CRAFTING_CHOICES,
+      }),
+    ]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
     name: 'whoami',
     description: 'Show your Harmony user ID',
     options: Object.freeze([]),
@@ -329,7 +344,7 @@ function createCatchCard(result) {
 
 export function executeSlashCommand(
   interaction,
-  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService, exchangeService } = {},
+  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService, exchangeService, craftingService } = {},
 ) {
   const commandName = interaction?.data?.name
   const user = interaction?.user
@@ -1110,6 +1125,84 @@ export function executeSlashCommand(
     return 'The exchange could not be completed.'
   }
 
+  if (commandName === 'craft') {
+    const player = playerStore.getBalance(user.id)
+    if (!player) return unregisteredMessage()
+    if (!craftingService) return 'Crafting is not available right now.'
+    const recipeInput = optionValue(interaction, 'recipe')
+
+    if (recipeInput === undefined) {
+      const recipes = craftingService.recipes ?? []
+      if (supportsCards(capabilities)) {
+        return [
+          card({
+            eyebrow: 'Crafting',
+            title: '🛠️ Crafting bench',
+            media: { kind: 'emoji', emoji: '🛠️' },
+            aside: { value: String(recipes.length), label: 'Recipes' },
+            blocks: [
+              {
+                kind: 'stats',
+                items: recipes.slice(0, 6).map((recipe) => ({
+                  label: itemLabel(recipe.result.item),
+                  value: ingredientSummary(recipe),
+                })),
+              },
+            ],
+            footer: 'Craft with /craft recipe:<name>',
+          }),
+        ]
+      }
+      return [
+        '🛠️ Crafting bench',
+        ...recipes.map((recipe) => `${itemLabel(recipe.result.item)} = ${ingredientSummary(recipe)}`),
+        '',
+        'Craft with /craft recipe:<name>',
+      ].join('\n')
+    }
+
+    const result = craftingService.craft({
+      userId: user.id,
+      recipeInput,
+      eventId: `${interaction.id}:craft`,
+    })
+    if (result.status === 'unknown_recipe') return 'Unknown recipe. Use /craft to see them.'
+    if (result.status === 'duplicate') return 'That craft was already processed.'
+    if (result.status === 'not_registered') return unregisteredMessage()
+    if (result.status === 'missing') {
+      return [
+        `You are missing ingredients for ${itemLabel(result.recipe.result.item)}:`,
+        ...result.missing.map(
+          (entry) => `${itemLabel(entry.item)}: need ${entry.needed}, have ${entry.available}`,
+        ),
+      ].join('\n')
+    }
+    if (result.status === 'crafted') {
+      if (supportsCards(capabilities)) {
+        return [
+          card({
+            eyebrow: 'Crafting complete',
+            title: `✅ ${itemLabel(result.recipe.result.item)}`,
+            media: { kind: 'emoji', emoji: itemEmoji(result.recipe.result.item) },
+            aside: { value: String(result.inventory), label: 'In inventory' },
+            blocks: [
+              {
+                kind: 'stats',
+                items: Object.entries(result.recipe.ingredients).map(([item, count]) => ({
+                  label: itemLabel(item),
+                  value: `-${count}`,
+                })),
+              },
+            ],
+            footer: 'Check /bal for your inventory',
+          }),
+        ]
+      }
+      return `✅ Crafted ${itemLabel(result.recipe.result.item)}. You now have ${result.inventory}.`
+    }
+    return 'The craft could not be completed.'
+  }
+
   if (commandName === 'whoami') {
     return `Your user ID is ${user.id}`
   }
@@ -1128,6 +1221,7 @@ export function executeSlashCommand(
       '/top [coins|dex|shinies|streak] – server leaderboard',
       '/research [claim] – daily quests and rewards',
       '/exchange [item] – spend research points on items',
+      '/craft [recipe] – craft items from ingredients',
       '/whoami – your Harmony user ID',
     ].join('\n')
   }

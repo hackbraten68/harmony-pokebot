@@ -69,7 +69,7 @@ test('uses WAL mode and repeated initialization preserves existing data', async 
       )
       assert.equal(
         reopened.raw.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,
-        12,
+        13,
       )
       assert.equal(reopened.raw.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
     } finally {

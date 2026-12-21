@@ -160,6 +160,9 @@ for 10 min), Lure (250, 2.5× for 20 min).
 - `/exchange [item]` spends research points on berries and lures (offers live
   in `src/data/exchange.json`). Redemptions are idempotent and points cannot go
   negative.
+- `/craft [recipe]` combines berries and balls into lures (recipes live in
+  `src/data/recipes.json`). Ingredients, the result and the idempotency record
+  change in one transaction; a failed craft consumes nothing.
 
 ## Collection and Pokédex
 
@@ -191,6 +194,7 @@ there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 | `/top [coins\|dex\|shinies\|streak]` | private | Server leaderboard |
 | `/research [claim]` | private | Daily quests, progress and rewards |
 | `/exchange [item]` | private | Spend research points on items |
+| `/craft [recipe]` | private | Craft items from ingredients |
 | `/whoami` | private | Show your Harmony user ID |
 | `/help` | private | Command overview |
 | `/spawn [species]` | admin | Force a spawn |

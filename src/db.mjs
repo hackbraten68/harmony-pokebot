@@ -261,6 +261,19 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 13,
+    name: 'add_craft_events',
+    sql: `
+      CREATE TABLE craft_events (
+        event_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        recipe_id TEXT NOT NULL,
+        result_item TEXT NOT NULL,
+        at TEXT NOT NULL
+      );
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

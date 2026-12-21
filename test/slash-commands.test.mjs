@@ -27,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'exchange', 'whoami', 'help'],
+    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'exchange', 'craft', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -729,6 +729,60 @@ test('/exchange lists offers and redeems items', () => {
         dependencies,
       ),
       /need 250 research points/,
+    )
+  })
+})
+
+test('/craft lists recipes and crafts items', () => {
+  withStore(({ store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const calls = []
+    let next = {
+      status: 'crafted',
+      recipe: {
+        id: 'lure',
+        result: { item: 'lure', quantity: 1 },
+        ingredients: { 'razz-berry': 2, pokeball: 1 },
+      },
+      inventory: 1,
+    }
+    const craftingService = {
+      recipes: [{ result: { item: 'lure' }, ingredients: { 'razz-berry': 2, pokeball: 1 } }],
+      craft: (input) => {
+        calls.push(input)
+        return next
+      },
+    }
+    const dependencies = { playerStore: store, craftingService, capabilities: ['cards'] }
+
+    const list = executeSlashCommand(interaction('craft'), dependencies)
+    assert.equal(list[0].type, 'card')
+    assert.equal(list[0].aside.value, '1')
+    assert.equal(list[0].blocks[0].items[0].label, '🎣 Lure')
+
+    const crafted = executeSlashCommand(
+      interaction('craft', undefined, [{ name: 'recipe', type: 3, value: 'lure' }]),
+      dependencies,
+    )
+    assert.equal(crafted[0].type, 'card')
+    assert.equal(crafted[0].aside.value, '1')
+    assert.deepEqual(calls[0], {
+      userId: 'user-1',
+      recipeInput: 'lure',
+      eventId: 'interaction-1:craft',
+    })
+
+    next = {
+      status: 'missing',
+      recipe: { result: { item: 'lure' }, ingredients: { 'razz-berry': 2 } },
+      missing: [{ item: 'razz-berry', needed: 2, available: 1 }],
+    }
+    assert.match(
+      executeSlashCommand(
+        interaction('craft', undefined, [{ name: 'recipe', type: 3, value: 'lure' }]),
+        dependencies,
+      ),
+      /need 2, have 1/,
     )
   })
 })

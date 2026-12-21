@@ -328,6 +328,7 @@ meta(
 | `/dex [filter] [detail] [grid]` | Pokédex progress, duplicates, shinies, mini sprites |
 | `/research [claim]` | Daily field-research quests and rewards |
 | `/exchange [item]` | Spend research points on items |
+| `/craft [recipe]` | Craft items from ingredients |
 
 ### Slash – public
 
