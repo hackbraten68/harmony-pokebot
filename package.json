@@ -13,6 +13,7 @@
     "test": "node --test",
     "pokemon:sync": "node scripts/sync-pokemon.mjs",
     "db:backup": "node scripts/backup-database.mjs",
-    "animation:render": "node scripts/render-catch-animation.mjs"
+    "animation:render": "node scripts/render-catch-animation.mjs",
+    "economy:simulate": "node scripts/simulate-economy.mjs"
   }
 }
