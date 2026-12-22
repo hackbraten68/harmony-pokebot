@@ -37,13 +37,25 @@ export const SLASH_COMMANDS = Object.freeze([
   }),
   Object.freeze({
     name: 'bal',
-    description: 'Show your coin balance and Poké Balls',
+    description: 'Show your coin balance',
+    options: Object.freeze([]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
+    name: 'bag',
+    description: 'Show all balls and items you own',
+    options: Object.freeze([]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
+    name: 'inv',
+    description: 'Short alias for /bag',
     options: Object.freeze([]),
     required_permissions: Object.freeze([]),
   }),
   Object.freeze({
     name: 'stats',
-    description: 'Show your Pokémon collection statistics',
+    description: 'Show your trainer profile',
     options: Object.freeze([]),
     required_permissions: Object.freeze([]),
   }),
@@ -247,15 +259,38 @@ function optionFlag(interaction, name) {
   return false
 }
 
-function ballLines(inventory = {}, balls = BALLS) {
-  return Object.values(balls).map((ball) => `${ball.name}: ${inventory[ball.id] ?? 0}`)
+function inventoryTotals(inventory = {}, balls = BALLS) {
+  const ballIds = new Set(Object.keys(balls))
+  let ballCount = 0
+  let itemCount = 0
+  for (const [id, count] of Object.entries(inventory)) {
+    if (ballIds.has(id)) ballCount += count
+    else itemCount += count
+  }
+  return { ballCount, itemCount, total: ballCount + itemCount }
 }
 
-function ballStatItems(inventory = {}, balls = BALLS) {
-  return Object.values(balls).map((ball) => ({
-    label: ball.name,
-    value: String(inventory[ball.id] ?? 0),
-  }))
+function trainerIdLabel(trainerNo) {
+  if (!Number.isSafeInteger(trainerNo) || trainerNo <= 0) return 'ID No. ?????'
+  return `ID No. ${String(trainerNo).padStart(5, '0')}`
+}
+
+// Compact relative age for the trainer card, e.g. "3 days ago".
+function relativeTime(iso, now = Date.now()) {
+  const then = Date.parse(iso)
+  if (!Number.isFinite(then)) return 'unknown'
+  const seconds = Math.max(0, Math.floor((now - then) / 1000))
+  if (seconds < 60) return 'just now'
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days} day${days === 1 ? '' : 's'} ago`
+  const months = Math.floor(days / 30)
+  if (months < 12) return `${months} month${months === 1 ? '' : 's'} ago`
+  const years = Math.floor(months / 12)
+  return `${years} year${years === 1 ? '' : 's'} ago`
 }
 
 // "001–005, 007, 009–012" for sorted Dex IDs, capped with an ellipsis.
@@ -372,26 +407,68 @@ export function executeSlashCommand(
   if (commandName === 'bal') {
     const player = playerStore.getBalance(user.id)
     if (!player) return unregisteredMessage()
+    const totals = inventoryTotals(player.inventory, config?.game?.balls)
     if (supportsCards(capabilities)) {
       return [
         card({
-          eyebrow: 'Trainer wallet',
+          eyebrow: 'MONEY',
           title: `💰 ${displayName}`,
           media: { kind: 'user', user: user.id },
+          aside: { value: String(player.coins), label: 'Coins' },
           blocks: [
             {
               kind: 'stats',
               items: [
-                { label: 'Coins', value: String(player.coins) },
-                ...ballStatItems(player.inventory, config?.game?.balls),
+                { label: 'Balls', value: String(totals.ballCount) },
+                { label: 'Items', value: String(totals.itemCount) },
               ],
             },
           ],
-          footer: 'Buy more balls with /shop and /buy',
+          footer: 'ITEM → /bag · SHOP → /shop',
         }),
       ]
     }
-    return [`Coins: ${player.coins}`, ...ballLines(player.inventory, config?.game?.balls)].join('\n')
+    return `Coins: ${player.coins}\nBalls: ${totals.ballCount} · Items: ${totals.itemCount}\nITEM → /bag`
+  }
+
+  if (commandName === 'bag' || commandName === 'inv') {
+    const player = playerStore.getBalance(user.id)
+    if (!player) return unregisteredMessage()
+    const balls = config?.game?.balls ?? BALLS
+    const totals = inventoryTotals(player.inventory, balls)
+    const ballEntries = Object.values(balls)
+      .filter((ball) => (player.inventory[ball.id] ?? 0) > 0)
+      .map((ball) => ({ label: ball.name, value: String(player.inventory[ball.id]) }))
+    const itemEntries = listItems()
+      .filter((item) => (player.inventory[item.id] ?? 0) > 0)
+      .map((item) => ({
+        label: `${item.emoji ? `${item.emoji} ` : ''}${item.name}`,
+        value: String(player.inventory[item.id]),
+      }))
+    const empty = [{ label: 'None', value: '0' }]
+
+    if (supportsCards(capabilities)) {
+      return [
+        card({
+          eyebrow: 'ITEM',
+          title: '🎒 Bag',
+          media: { kind: 'user', user: user.id },
+          aside: { value: String(totals.total), label: 'Items' },
+          blocks: [
+            { kind: 'stats', items: ballEntries.length > 0 ? ballEntries : empty },
+            { kind: 'stats', items: itemEntries.length > 0 ? itemEntries : empty },
+          ],
+          footer: 'Catch with /catch · Buy more with /shop',
+        }),
+      ]
+    }
+    return [
+      `🎒 Bag · ${totals.total} items`,
+      'Balls:',
+      ...(ballEntries.length > 0 ? ballEntries.map((entry) => `${entry.label}: ${entry.value}`) : ['None']),
+      'Items:',
+      ...(itemEntries.length > 0 ? itemEntries.map((entry) => `${entry.label}: ${entry.value}`) : ['None']),
+    ].join('\n')
   }
 
   if (commandName === 'shop') {
@@ -576,43 +653,55 @@ export function executeSlashCommand(
   if (commandName === 'stats') {
     const stats = playerStore.getStats(user.id)
     if (!stats) return unregisteredMessage()
-    const wallet = playerStore.getBalance(user.id)
     if (supportsCards(capabilities)) {
       return [
         card({
-          eyebrow: 'Trainer profile',
+          eyebrow: 'TRAINR',
           title: `📊 ${displayName}`,
           media: { kind: 'user', user: user.id },
+          aside: {
+            value: Number.isSafeInteger(stats.trainerNo)
+              ? String(stats.trainerNo).padStart(5, '0')
+              : '?????',
+            label: 'Trainer ID',
+          },
           blocks: [
             {
               kind: 'stats',
               items: [
-                { label: 'Coins', value: String(stats.coins) },
-                ...ballStatItems(wallet?.inventory, config?.game?.balls),
+                { label: 'Joined', value: relativeTime(stats.createdAt) },
+                { label: 'Money', value: String(stats.coins) },
+                { label: 'Pokédex', value: `${stats.uniqueSpecies}/151` },
+                { label: 'Caught', value: String(stats.totalCaught) },
+                { label: 'Shiny', value: String(stats.shinyCount) },
+                ...(stats.title ? [{ label: 'Title', value: stats.title }] : []),
               ],
             },
             {
               kind: 'stats',
               items: [
-                { label: 'Caught', value: String(stats.totalCaught) },
-                { label: 'Unique species', value: `${stats.uniqueSpecies}/151` },
-                { label: 'Shiny', value: String(stats.shinyCount) },
                 { label: 'Streak', value: String(stats.catchStreak) },
-                { label: 'Best streak', value: String(stats.bestCatchStreak) },
+                { label: 'Best', value: String(stats.bestCatchStreak) },
+                { label: 'Daily', value: String(stats.dailyStreak) },
+                { label: 'Prestige', value: String(stats.prestige) },
+                { label: 'Earned', value: String(stats.coinsEarned) },
+                { label: 'Spent', value: String(stats.coinsSpent) },
               ],
             },
           ],
-          footer: 'Use /dex to see your Pokédex',
+          footer: 'PKMN /dex · ITEM /bag · SHOP /shop',
         }),
       ]
     }
     return [
-      `Coins: ${stats.coins}`,
-      ...ballLines(wallet?.inventory, config?.game?.balls),
+      `Trainer ${trainerIdLabel(stats.trainerNo)} · joined ${relativeTime(stats.createdAt)}`,
+      `Coins: ${stats.coins} (earned ${stats.coinsEarned}, spent ${stats.coinsSpent})`,
       `Pokémon caught: ${stats.totalCaught}`,
       `Unique species: ${stats.uniqueSpecies}/151`,
       `Shiny Pokémon: ${stats.shinyCount}`,
       `Catch streak: ${stats.catchStreak} (best ${stats.bestCatchStreak})`,
+      `Daily streak: ${stats.dailyStreak} · Prestige: ${stats.prestige}`,
+      ...(stats.title ? [`Title: ${stats.title}`] : []),
     ].join('\n')
   }
 
@@ -1208,10 +1297,40 @@ export function executeSlashCommand(
   }
 
   if (commandName === 'help') {
+    const menu = [
+      ['PKMN', '/dex'],
+      ['ITEM', '/bag'],
+      ['TRAINR', '/stats'],
+      ['SHOP', '/shop'],
+      ['DAILY', '/daily'],
+      ['RANK', '/top'],
+      ['QUEST', '/research'],
+      ['EXCHG', '/exchange'],
+      ['CRAFT', '/craft'],
+    ]
+    if (supportsCards(capabilities)) {
+      const menuBlock = (entries) => ({
+        kind: 'stats',
+        items: entries.map(([label, value]) => ({ label, value })),
+      })
+      return [
+        card({
+          eyebrow: 'MENU',
+          title: '📜 Help',
+          media: { kind: 'user', user: user.id },
+          blocks: [
+            menuBlock(menu.slice(0, 6)),
+            ...(menu.length > 6 ? [menuBlock(menu.slice(6))] : []),
+          ],
+          footer: 'START /start · CATCH /catch · BALL /buy · USE /use · ID /whoami',
+        }),
+      ]
+    }
     return [
       '/start – register and get 200 coins + 10 Poké Balls',
-      '/bal – coins and ball inventory',
-      '/stats – collection statistics',
+      '/bal – coins and item totals',
+      '/bag, /inv – all balls and items you own',
+      '/stats – trainer profile, collection and records',
       '/shop – ball prices',
       '/buy <ball|item> [count] – buy Poké Balls, berries or lures',
       '/use <item> – boost spawns in this channel for a while',

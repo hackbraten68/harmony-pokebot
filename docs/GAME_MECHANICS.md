@@ -183,8 +183,9 @@ there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 | Command | Visibility | Purpose |
 |---|---|---|
 | `/start` | private | Register and receive the starting kit |
-| `/bal` | private | Coins and ball inventory |
-| `/stats` | private | Collection statistics |
+| `/bal` | private | Coin balance and item totals |
+| `/bag`, `/inv` | private | All balls and items you own |
+| `/stats` | private | Trainer profile, collection and records |
 | `/shop` | private | Ball and item prices |
 | `/buy <ball\|item> [count]` | private | Buy balls or items |
 | `/use <item>` | private | Apply a berry/lure effect in this channel |
@@ -202,8 +203,9 @@ there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 Spawn announcements and their catch/flee edits are the only ordinary public
 messages. Harmony has no prefix commands; everything else is an interaction.
 When the instance reports the `cards` capability (Harmony 1.9.9+), `/top`
-answers with a native card containing a ranking block; `/bal`, `/stats`,
-`/shop`, `/buy` and `/daily` render trainer and shop cards; the `/dex` overview
+answers with a native card containing a ranking block; `/bal`, `/bag`/`/inv`,
+`/stats`, `/shop`, `/buy` and `/daily` render wallet, bag, trainer and shop
+cards; `/help` becomes a Gen-1-style menu card; the `/dex` overview
 gets a summary card (completion progress, caught/shinies, next milestone); the
 `/catch` outcome and the public caught message become catch cards (the
 animation GIF and the face sprite stay separate file parts); and spawn

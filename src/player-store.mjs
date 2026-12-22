@@ -77,10 +77,13 @@ export function createPlayerStore(
       ? name
       : assertText(displayName, 'display name')
     return transaction(() => {
+      const trainerNo = raw
+        .prepare('SELECT COALESCE(MAX(trainer_no), 0) + 1 AS next FROM users')
+        .get().next
       const created = raw
-        .prepare(`INSERT INTO users (id, username, display_name, coins, created_at)
-          VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-        .run(userId, name, shown, startingCoins, now().toISOString()).changes === 1
+        .prepare(`INSERT INTO users (id, username, display_name, coins, trainer_no, created_at)
+          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        .run(userId, name, shown, startingCoins, trainerNo, now().toISOString()).changes === 1
 
       if (created) {
         const insertItem = raw.prepare('INSERT INTO inventory (user_id, item, count) VALUES (?, ?, ?)')
@@ -348,8 +351,9 @@ export function createPlayerStore(
   function getStats(userId) {
     const id = assertText(userId, 'user ID')
     const player = raw
-      .prepare(`SELECT id, username, coins, catch_streak, best_catch_streak,
-          daily_streak, prestige, title FROM users WHERE id = ?`)
+      .prepare(`SELECT id, username, coins, coins_earned, coins_spent, catch_streak,
+          best_catch_streak, daily_streak, prestige, title, trainer_no, created_at
+        FROM users WHERE id = ?`)
       .get(id)
     if (!player) return null
 
@@ -362,6 +366,10 @@ export function createPlayerStore(
       id: player.id,
       username: player.username,
       coins: player.coins,
+      coinsEarned: player.coins_earned,
+      coinsSpent: player.coins_spent,
+      trainerNo: player.trainer_no,
+      createdAt: player.created_at,
       pokeballs: getItemCount(id, 'pokeball'),
       totalCaught: catches.totalCaught,
       uniqueSpecies: dex.uniqueSpecies,

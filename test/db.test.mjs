@@ -69,7 +69,7 @@ test('uses WAL mode and repeated initialization preserves existing data', async 
       )
       assert.equal(
         reopened.raw.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get().count,
-        13,
+        14,
       )
       assert.equal(reopened.raw.prepare('PRAGMA foreign_keys').get().foreign_keys, 1)
     } finally {
@@ -99,6 +99,34 @@ test('refuses a database from a newer schema version without replacing it', asyn
       raw.close()
     }
   })
+})
+
+test('backfills trainer numbers for existing users in join order', () => {
+  const raw = new DatabaseSync(':memory:')
+  try {
+    raw.exec('CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, created_at TEXT NOT NULL)')
+    const insert = raw.prepare('INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)')
+    insert.run('user-b', 'Bob', '2026-02-01T00:00:00.000Z')
+    insert.run('user-a', 'Alice', '2026-01-01T00:00:00.000Z')
+    insert.run('user-c', 'Carol', '2026-03-01T00:00:00.000Z')
+
+    const migration = MIGRATIONS.find((entry) => entry.version === 14)
+    raw.exec(migration.sql)
+
+    assert.deepEqual(
+      raw
+        .prepare('SELECT id, trainer_no FROM users ORDER BY trainer_no')
+        .all()
+        .map((row) => ({ ...row })),
+      [
+        { id: 'user-a', trainer_no: 1 },
+        { id: 'user-b', trainer_no: 2 },
+        { id: 'user-c', trainer_no: 3 },
+      ],
+    )
+  } finally {
+    raw.close()
+  }
 })
 
 test('creates an online backup that can be reopened without data loss', async () => {

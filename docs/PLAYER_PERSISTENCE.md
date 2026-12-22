@@ -47,7 +47,7 @@ against negative item counts.
 
 ## Slash commands
 
-The bot registers `/start`, `/bal`, and `/stats` with `PUT /commands` after the
+The bot registers its slash commands with `PUT /commands` after the
 Harmony gateway is ready. On `INTERACTION_CREATE`, it immediately defers using
 callback type 5 and ephemeral flag 64 before reading SQLite, then edits the
 response. This keeps database work inside Harmony's 5-second acknowledgement
@@ -55,9 +55,10 @@ window while only the invoking member sees the result.
 
 - `/start` enrolls a player and shows the starting resources, or confirms that
   an existing player was not granted them again.
-- `/bal` shows the coin balance and available Poké Balls.
-- `/stats` shows coins, Poké Balls, total caught instances, unique Pokédex
-  species, and shiny count from `pokemon_instances` and `dex`.
+- `/bal` shows the coin balance plus ball and item totals.
+- `/bag` and `/inv` show every owned ball and item, grouped into two sections.
+- `/stats` shows the trainer ID, join age, coins, collection counts, streaks,
+  prestige and lifetime earned/spent coins.
 - `/daily`, `/shop` and `/buy` record every balance change in `transactions`
   with an idempotent event ID, so redelivered interactions never double-pay or
   double-charge.

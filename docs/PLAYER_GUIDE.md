@@ -16,8 +16,8 @@ Pokédex of all 151 original species.
    `/catch master`. You get up to three throws per spawn, three seconds apart.
    A miss does not end the encounter; the first hit wins the Pokémon for that
    thrower.
-4. Check your progress with `/dex`, your wallet with `/bal`, and statistics
-   with `/stats`.
+4. Check your progress with `/dex`, your wallet with `/bal`, your items with
+   `/bag`, and statistics with `/stats`.
 
 All slash-command replies are private. Only spawn announcements and their
 final `Caught`/`Fled` edits appear in the channel.
@@ -97,8 +97,9 @@ Two special lures use a separate slot and can run alongside a berry:
 |---|---|
 | `/start` | Register once and receive the starting kit |
 | `/help` | Command overview |
-| `/bal` | Coin balance and ball inventory |
-| `/stats` | Total catches, unique species, shinies |
+| `/bal` | Coin balance and item totals |
+| `/bag`, `/inv` | All balls and items you own |
+| `/stats` | Trainer profile, collection and records |
 | `/shop` | Ball and item prices |
 | `/buy <ball\|item> [count]` | Buy balls, berries or lures |
 | `/use <item>` | Boost spawns in this channel for a while |

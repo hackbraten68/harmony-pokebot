@@ -27,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'exchange', 'craft', 'whoami', 'help'],
+    ['start', 'bal', 'bag', 'inv', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'exchange', 'craft', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -168,15 +168,30 @@ test('/use consumes an item and refreshes spawn timers', () => {
   })
 })
 
-test('/bal and /stats show private player data and ask unregistered players to start', () => {
+test('/bal, /bag, /inv and /stats show private player data and ask unregistered players to start', () => {
   withStore(({ store }) => {
     const dependencies = { playerStore: store }
     assert.match(executeSlashCommand(interaction('bal'), dependencies), /Use \/start/)
+    assert.match(executeSlashCommand(interaction('bag'), dependencies), /Use \/start/)
     store.registerPlayer({ id: 'user-1', username: 'alice' })
-    assert.match(executeSlashCommand(interaction('bal'), dependencies), /Coins: 200[\s\S]*Poké Ball: 10/)
+    store.addItem('user-1', 'razz-berry', 2)
+    store.addItem('user-1', 'nanab-berry', 1)
+
+    const bal = executeSlashCommand(interaction('bal'), dependencies)
+    assert.match(bal, /Coins: 200/)
+    assert.match(bal, /Balls: 10 · Items: 3/)
+    assert.doesNotMatch(bal, /Poké Ball: 10/)
+
+    const bag = executeSlashCommand(interaction('bag'), dependencies)
+    assert.match(bag, /Poké Ball: 10/)
+    assert.match(bag, /Razz Berry: 2/)
+    assert.match(bag, /Nanab Berry: 1/)
+    assert.equal(executeSlashCommand(interaction('inv'), dependencies), bag)
+
     const stats = executeSlashCommand(interaction('stats'), dependencies)
-    assert.match(stats, /Coins: 200/)
-    assert.match(stats, /Poké Ball: 10/)
+    assert.match(stats, /Trainer ID No\. 00001 · joined just now/)
+    assert.match(stats, /Coins: 200 \(earned 0, spent 0\)/)
+    assert.doesNotMatch(stats, /Poké Ball/)
     assert.match(stats, /Pokémon caught: 0/)
     assert.match(stats, /Unique species: 0\/151/)
     assert.match(stats, /Shiny Pokémon: 0/)
@@ -188,7 +203,11 @@ test('/bal and /stats show private player data and ask unregistered players to s
     assert.equal(balCard[0].type, 'card')
     assert.equal(balCard[0].title, '💰 alice')
     assert.deepEqual(balCard[0].media, { kind: 'user', user: 'user-1' })
-    assert.equal(balCard[0].blocks[0].items[0].value, '200')
+    assert.equal(balCard[0].aside.value, '200')
+    assert.deepEqual(balCard[0].blocks[0].items, [
+      { label: 'Balls', value: '10' },
+      { label: 'Items', value: '3' },
+    ])
 
     const namedCard = executeSlashCommand(
       interaction('bal', { id: 'user-1', username: 'alice', display_name: 'Alice the Great' }),
@@ -196,15 +215,33 @@ test('/bal and /stats show private player data and ask unregistered players to s
     )
     assert.equal(namedCard[0].title, '💰 Alice the Great')
 
+    const bagCard = executeSlashCommand(interaction('bag'), cardDependencies)
+    assert.equal(bagCard[0].type, 'card')
+    assert.equal(bagCard[0].title, '🎒 Bag')
+    assert.equal(bagCard[0].aside.value, '13')
+    assert.deepEqual(bagCard[0].blocks[0].items[0], { label: 'Poké Ball', value: '10' })
+    assert.deepEqual(bagCard[0].blocks[1].items[0], { label: '🍓 Razz Berry', value: '2' })
+
     const statsCard = executeSlashCommand(interaction('stats'), cardDependencies)
     assert.equal(statsCard[0].type, 'card')
     assert.equal(statsCard[0].title, '📊 alice')
+    assert.equal(statsCard[0].aside.value, '00001')
     assert.ok(statsCard[0].blocks.every((block) => block.items.length <= 6))
     assert.ok(
       statsCard[0].blocks
         .flatMap((block) => block.items)
-        .some((item) => item.label === 'Unique species' && item.value === '0/151'),
+        .some((item) => item.label === 'Pokédex' && item.value === '0/151'),
     )
+    assert.ok(
+      statsCard[0].blocks
+        .flatMap((block) => block.items)
+        .every((item) => !/Ball/.test(item.label)),
+    )
+
+    const helpCard = executeSlashCommand(interaction('help'), cardDependencies)
+    assert.equal(helpCard[0].type, 'card')
+    assert.equal(helpCard[0].blocks[0].items[0].label, 'PKMN')
+    assert.ok(helpCard[0].blocks.every((block) => block.items.length <= 6))
   })
 })
 

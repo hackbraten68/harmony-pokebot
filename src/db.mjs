@@ -274,6 +274,18 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 14,
+    name: 'add_trainer_numbers',
+    sql: `
+      ALTER TABLE users ADD COLUMN trainer_no INTEGER;
+      WITH numbered AS (
+        SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS n FROM users
+      )
+      UPDATE users SET trainer_no = (SELECT n FROM numbered WHERE numbered.id = users.id);
+      CREATE UNIQUE INDEX users_trainer_no ON users(trainer_no);
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

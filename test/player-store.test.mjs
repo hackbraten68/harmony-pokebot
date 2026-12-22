@@ -104,10 +104,15 @@ test('returns balance and collection statistics for an enrolled player', async (
       .prepare('INSERT INTO dex (user_id, species_id, caught, shiny, first_at) VALUES (?, ?, ?, ?, ?)')
       .run('user-1', 25, 1, 1, new Date().toISOString())
 
-    assert.deepEqual(store.getStats('user-1'), {
+    const { createdAt, ...stats } = store.getStats('user-1')
+    assert.ok(Number.isFinite(Date.parse(createdAt)))
+    assert.deepEqual(stats, {
       id: 'user-1',
       username: 'alice',
       coins: 200,
+      coinsEarned: 0,
+      coinsSpent: 0,
+      trainerNo: 1,
       pokeballs: 10,
       totalCaught: 1,
       uniqueSpecies: 1,

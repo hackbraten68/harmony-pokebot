@@ -43,6 +43,8 @@ what is playable today.
 - Oak's Exchange: research points redeemable for berries and encounter lures.
 - Crafting: berries and balls combine into lures; recipes live in
   `src/data/recipes.json`.
+- Trainer profile with sequential trainer IDs, relative join age and a full
+  inventory view (`/bag`, `/inv`).
 - Catch-streak rewards with coin bonuses, milestone balls and a `/top` board.
 - Daily streak with UTC-day rewards, 7/14/21/30 milestones, Master Ball and
   prestige titles at day 30.

@@ -47,8 +47,8 @@ read [setup](#setup), [configuration](#configuration) and
    ```
 
 In a server channel where the bot can post, use `/start` to register. The bot
-also provides `/bal`, `/stats`, `/shop`, `/buy`, `/daily`, `/dex`, `/catch`,
-`/top`, `/whoami` and `/help`; every slash-command reply is ephemeral
+also provides `/bal`, `/bag`, `/inv`, `/stats`, `/shop`, `/buy`, `/daily`, `/dex`,
+`/catch`, `/top`, `/whoami` and `/help`; every slash-command reply is ephemeral
 (`flags: 64`), while public spawn, catch and flee events update the channel's
 spawn message directly. Harmony only supports ephemeral replies on
 interaction callbacks, so the bot has no `!` prefix commands.
@@ -173,8 +173,9 @@ spawn announcements and their public catch/flee edits.
 | Command | Visibility | Purpose |
 |---|---|---|
 | `/start` | private | Register and receive the starting kit |
-| `/bal` | private | Coins and ball inventory |
-| `/stats` | private | Catches, unique species and shinies |
+| `/bal` | private | Coin balance and item totals |
+| `/bag`, `/inv` | private | Every ball and item you own |
+| `/stats` | private | Trainer profile, collection and records |
 | `/shop`, `/buy <ball\|item> [count]` | private | Prices and buying 1–100 balls or items |
 | `/use <item>` | private | Boost spawns in this channel with a berry or lure |
 | `/daily` | private | 100 coins once per 24 h |
