@@ -77,6 +77,8 @@ async function withScheduler(run, options = {}) {
       activeChannelWindowMs: 30 * 60_000,
       antiRepeatHistory: 10,
       shinyOdds: 512,
+      // Event GIFs are opt-in per test so content assertions stay simple.
+      eventAnimations: { daily: null, shiny: null, legendary: null, exchange: null, egg: null },
     },
   }
   const mergedConfig = {
@@ -246,6 +248,42 @@ test('spawns a forced species with its catalog rarity', async () => {
 
     await assert.rejects(() => scheduler.spawnNow('channel-4', 999), /Unknown species ID 999/)
     assert.equal(store.getActiveSpawns().length, 1)
+  })
+})
+
+test('attaches shiny and legendary spawn animations as file parts', async () => {
+  await withScheduler(async ({ scheduler, sendCalls }) => {
+    await scheduler.start()
+    await scheduler.spawnNow('channel-1')
+    const parts = sendCalls[0][1]
+    assert.ok(Array.isArray(parts))
+    const animation = parts.find((part) => part.type === 'file' && part.url.includes('shiny'))
+    assert.equal(animation?.url, 'https://cdn.example.com/shiny.gif')
+  }, { config: { game: { eventAnimations: { shiny: 'https://cdn.example.com/shiny.gif' } } } })
+
+  const legendaryCatalog = [{
+    id: 150,
+    name: 'mewtwo',
+    rarity: 'legendary',
+    artwork: { normal: null, shiny: null },
+    artworkFallbacks: { normal: null, shiny: null },
+  }]
+  await withScheduler(async ({ scheduler, sendCalls }) => {
+    await scheduler.start()
+    await scheduler.spawnNow('channel-1', 150)
+    const urls = sendCalls[0][1].filter((part) => part.type === 'file').map((part) => part.url)
+    assert.ok(urls.includes('https://cdn.example.com/legendary.gif'))
+    assert.ok(!urls.includes('https://cdn.example.com/shiny.gif'), 'legendary outranks shiny')
+  }, {
+    catalog: legendaryCatalog,
+    config: {
+      game: {
+        eventAnimations: {
+          shiny: 'https://cdn.example.com/shiny.gif',
+          legendary: 'https://cdn.example.com/legendary.gif',
+        },
+      },
+    },
   })
 })
 

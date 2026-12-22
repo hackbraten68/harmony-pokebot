@@ -336,7 +336,11 @@ test('/daily pays the configured reward once and reports the remaining cooldown'
     store.registerPlayer({ id: 'user-1', username: 'alice' })
 
     const first = executeSlashCommand(interaction('daily'), dependencies)
-    assert.match(first, /Daily reward: \+100 coins \(streak 1\)\. Balance: 300 coins/)
+    assert.ok(Array.isArray(first))
+    assert.equal(first[0].type, 'text')
+    assert.match(first[0].text, /Daily reward: \+100 coins \(streak 1\)\. Balance: 300 coins/)
+    assert.equal(first[1].type, 'file')
+    assert.match(first[1].url, /events\/daily\/daily-reward-gacha-capsule-v2\.gif$/)
     assert.equal(store.getBalance('user-1').coins, 300)
 
     const again = executeSlashCommand({ ...interaction('daily'), id: 'interaction-2' }, dependencies)
@@ -353,6 +357,7 @@ test('/daily pays the configured reward once and reports the remaining cooldown'
     assert.equal(claimCard[0].type, 'card')
     assert.equal(claimCard[0].title, '🎁 Daily reward')
     assert.equal(claimCard[0].aside.value, '+100')
+    assert.equal(claimCard[1].type, 'file')
 
     const cooldownCard = executeSlashCommand(
       { ...interaction('daily', { id: 'user-2', username: 'bob' }), id: 'interaction-4' },

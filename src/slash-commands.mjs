@@ -6,9 +6,11 @@ import { formatCatchResult } from './catch-service.mjs'
 import {
   BALLS,
   DEFAULT_CATCH_ANIMATION_URLS,
+  DEFAULT_EVENT_ANIMATION_URLS,
   RARITIES,
   resolveBall,
   resolveCatchAnimation,
+  resolveEventAnimation,
 } from './config.mjs'
 import { ITEM_CHOICES, listItems, resolveItem } from './items.mjs'
 import { EXCHANGE_CHOICES } from './exchange.mjs'
@@ -244,6 +246,13 @@ export function isPublicSlashCommand(name) {
 
 function unregisteredMessage() {
   return 'You are not registered yet. Use /start to join the game.'
+}
+
+// Optional event GIF for command answers, resolved from the game config.
+function eventAnimationPart(config, event, altText) {
+  const animations = config?.game?.eventAnimations ?? DEFAULT_EVENT_ANIMATION_URLS
+  const url = resolveEventAnimation(animations, event)
+  return url ? { type: 'file', url, fileType: 'image', altText } : null
 }
 
 function optionValue(interaction, name) {
@@ -750,6 +759,7 @@ export function executeSlashCommand(
     const rewardItems = Object.entries(result.items ?? {}).map(
       ([item, quantity]) => `${quantity}× ${BALLS[item]?.name ?? item}`,
     )
+    const dailyAnimation = eventAnimationPart(config, 'daily', 'Daily reward animation')
     if (supportsCards(capabilities)) {
       return [
         card({
@@ -772,13 +782,15 @@ export function executeSlashCommand(
           ],
           footer: result.reset ? 'Your next streak starts tomorrow' : 'Come back tomorrow',
         }),
+        ...(dailyAnimation ? [dailyAnimation] : []),
       ]
     }
     const extras = [
       ...(rewardItems.length > 0 ? [` Day ${result.milestoneDay} milestone: ${rewardItems.join(', ')}.`] : []),
       ...(result.reset ? [` Prestige ${result.prestige}! New title: ${result.title}.`] : []),
     ].join('')
-    return `🎁 Daily reward: +${result.reward} coins (streak ${result.streak}). Balance: ${result.coins} coins.${extras}`
+    const dailyText = `🎁 Daily reward: +${result.reward} coins (streak ${result.streak}). Balance: ${result.coins} coins.${extras}`
+    return dailyAnimation ? [{ type: 'text', text: dailyText }, dailyAnimation] : dailyText
   }
 
   if (commandName === 'dex') {
@@ -1192,6 +1204,7 @@ export function executeSlashCommand(
       return `You need ${result.offer.cost} research points for ${result.offer.item.name}, but you have ${result.points}.`
     }
     if (result.status === 'redeemed') {
+      const exchangeAnimation = eventAnimationPart(config, 'exchange', 'Exchange portal animation')
       if (supportsCards(capabilities)) {
         return [
           card({
@@ -1207,9 +1220,11 @@ export function executeSlashCommand(
             ],
             footer: 'Check /bal for your inventory',
           }),
+          ...(exchangeAnimation ? [exchangeAnimation] : []),
         ]
       }
-      return `✅ Redeemed ${result.offer.item.name} for ${result.offer.cost} research points. You have ${result.points} left.`
+      const exchangeText = `✅ Redeemed ${result.offer.item.name} for ${result.offer.cost} research points. You have ${result.points} left.`
+      return exchangeAnimation ? [{ type: 'text', text: exchangeText }, exchangeAnimation] : exchangeText
     }
     return 'The exchange could not be completed.'
   }

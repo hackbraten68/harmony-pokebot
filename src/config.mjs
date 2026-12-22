@@ -55,7 +55,9 @@ function parseAnimationUrl(raw, fallback, label = 'URL') {
 }
 
 const ANIMATION_ASSET_BASE =
-  'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations'
+  'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch'
+const EVENT_ANIMATION_ASSET_BASE =
+  'https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/events'
 
 export const DEFAULT_CATCH_ANIMATION_URLS = Object.freeze({
   success: `${ANIMATION_ASSET_BASE}/catch-generic-success-v2.gif`,
@@ -87,6 +89,32 @@ export function resolveCatchAnimation(catchAnimations, ballId, outcome) {
   const specific = ballId ? catchAnimations?.byBall?.[ballId]?.[outcome] : undefined
   if (specific !== undefined) return specific
   return catchAnimations?.[outcome] ?? null
+}
+
+// The polished v2 GIFs are the defaults; v1 files stay in the repository as
+// an archive and can be referenced through the environment overrides.
+export const EVENT_ANIMATION_KEYS = Object.freeze([
+  'daily',
+  'shiny',
+  'legendary',
+  'exchange',
+  'egg',
+])
+
+export const DEFAULT_EVENT_ANIMATION_URLS = Object.freeze({
+  daily: `${EVENT_ANIMATION_ASSET_BASE}/daily/daily-reward-gacha-capsule-v2.gif`,
+  shiny: `${EVENT_ANIMATION_ASSET_BASE}/shiny/shiny-spawn-prism-v2.gif`,
+  legendary: `${EVENT_ANIMATION_ASSET_BASE}/legendary/legendary-boss-spawn-meteor-v2.gif`,
+  exchange: `${EVENT_ANIMATION_ASSET_BASE}/trade/trade-exchange-warp-portal-v2.gif`,
+  // Reserved for the planned egg system; nothing renders it yet.
+  egg: `${EVENT_ANIMATION_ASSET_BASE}/egg/egg-hatch-golden-shiny-v2.gif`,
+})
+
+export function resolveEventAnimation(eventAnimations, event) {
+  if (!EVENT_ANIMATION_KEYS.includes(event)) {
+    throw new TypeError(`unknown event animation "${event}"`)
+  }
+  return eventAnimations?.[event] ?? null
 }
 
 export const BALLS = Object.freeze({
@@ -305,6 +333,12 @@ export function createGameConfig(env = {}) {
         }),
       ),
     },
+    eventAnimations: Object.fromEntries(
+      EVENT_ANIMATION_KEYS.map((id) => {
+        const label = `EVENT_ANIMATION_${id.toUpperCase()}_URL`
+        return [id, parseAnimationUrl(env[label], DEFAULT_EVENT_ANIMATION_URLS[id], label)]
+      }),
+    ),
   }
 }
 

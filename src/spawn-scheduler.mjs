@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { RARITIES } from './config.mjs'
+import { DEFAULT_EVENT_ANIMATION_URLS, RARITIES, resolveEventAnimation } from './config.mjs'
 import { createFledPresentation, createSpawnPresentation } from './pokemon-catalog.mjs'
 import { createFleeMessages } from './flee-messages.mjs'
 import { POKEMON_SPECIES } from './pokemon.mjs'
@@ -300,7 +300,8 @@ export function createSpawnScheduler({
     }
   }
 
-  function spawnContent(presentation, species, shiny) {
+  function spawnContent(presentation, species, spawn) {
+    const shiny = Boolean(spawn.shiny)
     const artworkPart = presentation.artworkUrl
       ? {
           type: 'file',
@@ -309,11 +310,26 @@ export function createSpawnScheduler({
           altText: `${shiny ? 'Shiny artwork' : 'Artwork'} of ${species.name}`,
         }
       : null
-    return presentation.cardPart && supportsCards()
-      ? [presentation.cardPart, ...(artworkPart ? [artworkPart] : [])]
-      : artworkPart
-        ? [{ type: 'text', text: presentation.content }, artworkPart]
-        : presentation.content
+    // A legendary boss spawn outranks the shiny sparkle when both apply.
+    const event = spawn.rarity === 'legendary' ? 'legendary' : shiny ? 'shiny' : null
+    const eventUrl = event
+      ? resolveEventAnimation(config?.game?.eventAnimations ?? DEFAULT_EVENT_ANIMATION_URLS, event)
+      : null
+    const eventPart = eventUrl
+      ? {
+          type: 'file',
+          url: eventUrl,
+          fileType: 'image',
+          altText: event === 'legendary' ? 'Legendary boss spawn animation' : 'Shiny spawn animation',
+        }
+      : null
+    const extras = [artworkPart, eventPart].filter(Boolean)
+    if (presentation.cardPart && supportsCards()) {
+      return [presentation.cardPart, ...extras]
+    }
+    return extras.length > 0
+      ? [{ type: 'text', text: presentation.content }, ...extras]
+      : presentation.content
   }
 
   function clearHintTimer(spawnId) {
@@ -344,7 +360,7 @@ export function createSpawnScheduler({
       })
       if (!presentation) return
       api
-        .editMessage(spawn.message_id, spawnContent(presentation, species, Boolean(spawn.shiny)))
+        .editMessage(spawn.message_id, spawnContent(presentation, species, spawn))
         .catch((error) => log.error(`Failed to update spawn timer ${spawn.id}:`, error.message))
     }, delay)
     hintTimers.set(spawn.id, timer)
@@ -356,7 +372,7 @@ export function createSpawnScheduler({
     })
     if (!presentation) throw new Error(`Could not create presentation for species ${species.id}`)
 
-    const content = spawnContent(presentation, species, Boolean(spawn.shiny))
+    const content = spawnContent(presentation, species, spawn)
     const message = await api.sendMessage(channelId, content)
     if (typeof message?.id !== 'string' || message.id.length === 0) {
       throw new Error('Harmony did not return a message ID for the spawn announcement')

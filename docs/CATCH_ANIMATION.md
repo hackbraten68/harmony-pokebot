@@ -22,7 +22,7 @@ configured, and otherwise falls back to the generic animation. A ball-specific
 ### Run it
 
 ```bash
-npm run animation:render -- --generic --version v1 --out ./assets/animations
+npm run animation:render -- --generic --version v1 --out ./assets/animations/catch
 npm run animation:render -- --generic --out ./data/animations
 npm run animation:render -- --species 25 --out ./data/animations
 ```
@@ -31,9 +31,9 @@ Options: `--generic` (no sprite), `--version <tag>` (versioned asset suffix,
 skips metrics JSON), `--species <id>`, `--sprite <path-or-url>`,
 `--out <dir>`, `--fps <n>` (default 15).
 
-Versioned generic assets live in `assets/animations/`:
-- `assets/animations/catch-generic-success-v2.gif`
-- `assets/animations/catch-generic-fail-v2.gif`
+Versioned generic assets live in `assets/animations/catch/`:
+- `assets/animations/catch/catch-generic-success-v2.gif`
+- `assets/animations/catch/catch-generic-fail-v2.gif`
 
 Scratch outputs go to `data/`, which is gitignored.
 
@@ -69,9 +69,9 @@ Memory: about 75–100 MiB RSS for the whole CLI run. All GIFs are far below the
 - GIF playback in an ephemeral interaction answer was confirmed on a live
   instance.
 - **Hosting:** the generic GIFs live in this repository under
-  `assets/animations/` and are served via GitHub Raw:
-  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-success-v2.gif`
-  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch-generic-fail-v2.gif`
+  `assets/animations/catch/` and are served via GitHub Raw:
+  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch/catch-generic-success-v2.gif`
+  - `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/animations/catch/catch-generic-fail-v2.gif`
 - **Per-ball assets** follow the same pattern, named
   `catch-<ball>-success-v<n>.gif` / `catch-<ball>-fail-v<n>.gif`. Great Ball,
   Ultra Ball and Master Ball ship as `-v1` and are the built-in defaults for
@@ -127,7 +127,29 @@ animation. The remaining planned upgrade is:
    - **Night / Haunted Mist (`night`):** Ghost (e.g. Gastly, Haunter, Gengar)
 
 Keeping animations grouped by **biome** (~6 biomes × 2 outcomes = 12 generic
-GIFs, roughly 0.5–0.8 MB total in `assets/animations/`) gives each encounter a
+GIFs, roughly 0.5–0.8 MB total in `assets/animations/catch/`) gives each encounter a
 fitting backdrop without bundling 302 per-species GIFs or third-party sprites.
 New or updated assets should bump the version suffix (e.g.
 `catch-mountain-success-v2.gif`) to avoid stale client caches.
+
+## Event animations
+
+Event GIFs live under `assets/animations/events/<event>/`:
+
+| Event | Folder | Active default | Wired into |
+|---|---|---|---|
+| Daily reward | `events/daily/` | `daily-reward-gacha-capsule-v2.gif` | `/daily` on a successful claim |
+| Shiny spawn | `events/shiny/` | `shiny-spawn-prism-v2.gif` | spawn announcement / hint edit |
+| Legendary spawn | `events/legendary/` | `legendary-boss-spawn-meteor-v2.gif` | spawn announcement / hint edit |
+| Trade exchange | `events/trade/` | `trade-exchange-warp-portal-v2.gif` | `/exchange` on a successful redeem |
+| Egg hatch | `events/egg/` | `egg-hatch-golden-shiny-v2.gif` | reserved – no egg system yet |
+
+- A legendary spawn wins over the shiny animation when a spawn is both.
+- Every event can be overridden with `EVENT_ANIMATION_<EVENT>_URL`; `off`
+  disables that GIF. The resolver is `resolveEventAnimation()` in
+  `src/config.mjs`.
+- The `v1` variants stay in the repository as an archive. To use one, point its
+  environment variable at the file, for example
+  `EVENT_ANIMATION_DAILY_URL=.../events/daily/daily-reward-v1.gif`.
+- As with catch GIFs, bump the filename version suffix when an asset changes so
+  clients do not keep a cached copy.

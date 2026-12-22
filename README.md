@@ -107,7 +107,11 @@ harmony-bot/
 ├── Dockerfile          # node:22-alpine, amd64/arm64
 ├── docker-compose.yml  # service plus persistent /app/data volume
 ├── assets/
-│   └── pokedex/        # 151 tracked sprites + unknown.png placeholder
+│   ├── animations/     # catch/ and events/<event>/ GIFs (v2 active, v1 archived)
+│   ├── balls/          # ball emoji source images
+│   ├── emotes/         # emote GIFs
+│   ├── pokedex/        # 151 tracked sprites + unknown.png placeholder
+│   └── source/         # unprocessed source art and sprite archives
 ├── docs/
 │   ├── PLAYER_GUIDE.md   # quickstart and command reference for players
 │   ├── GAME_MECHANICS.md # implemented rules and balancing tables
@@ -215,6 +219,7 @@ The most useful overrides for a live server:
 | `MESSAGE_RETENTION_DAYS` | `30` | Delete bot-owned Harmony messages after this age |
 | `SPAWN_RETENTION_DAYS` / `TRANSACTION_RETENTION_DAYS` | `90` / `365` | Local SQLite history pruning |
 | `POKEDEX_ASSET_BASE_URL` | GitHub raw path | Host for the checked-in `assets/pokedex/` PNGs |
+| `EVENT_ANIMATION_*_URL` | bundled v2 GIFs | Event GIFs for `/daily`, shiny/legendary spawns and `/exchange`; `off` disables one |
 | `POKEBALL_EMOJI_NAME`, `GREATBALL_EMOJI_NAME`, `ULTRABALL_EMOJI_NAME` | ball IDs | Uploaded Harmony emoji names; missing emojis fall back to text |
 | `ADMIN_USER_IDS` | empty | Harmony user IDs allowed to use `/spawn` |
 | `DB_PATH`, `BACKUP_DIR` | `./data/harmony-bot.db`, `./data/backups` | Local persistence locations |

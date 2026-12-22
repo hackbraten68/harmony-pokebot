@@ -4,8 +4,10 @@ import assert from 'node:assert/strict'
 import {
   createGameConfig,
   DEFAULT_CATCH_ANIMATION_URLS,
+  DEFAULT_EVENT_ANIMATION_URLS,
   loadConfig,
   resolveCatchAnimation,
+  resolveEventAnimation,
 } from '../src/config.mjs'
 
 test('configures spawn intervals and anti-repeat history within Gen I bounds', () => {
@@ -159,6 +161,31 @@ test('resolves per-ball catch animations with a generic fallback', () => {
   const off = createGameConfig({ CATCH_ANIMATION_MASTERBALL_FAIL_URL: 'off' })
   assert.equal(resolveCatchAnimation(off.catchAnimations, 'masterball', 'fail'), null)
   assert.throws(() => resolveCatchAnimation(off.catchAnimations, 'masterball', 'nope'), /outcome/)
+})
+
+test('configures event animation URLs and supports overriding or disabling them', () => {
+  const defaults = createGameConfig({})
+  for (const event of ['daily', 'shiny', 'legendary', 'exchange', 'egg']) {
+    assert.equal(defaults.eventAnimations[event], DEFAULT_EVENT_ANIMATION_URLS[event])
+    assert.match(DEFAULT_EVENT_ANIMATION_URLS[event], /-v2\.gif$/)
+  }
+
+  const custom = createGameConfig({
+    EVENT_ANIMATION_DAILY_URL: 'https://cdn.example.com/daily.gif',
+    EVENT_ANIMATION_SHINY_URL: 'off',
+  })
+  assert.equal(custom.eventAnimations.daily, 'https://cdn.example.com/daily.gif')
+  assert.equal(custom.eventAnimations.shiny, null)
+  assert.equal(custom.eventAnimations.legendary, DEFAULT_EVENT_ANIMATION_URLS.legendary)
+
+  assert.throws(
+    () => createGameConfig({ EVENT_ANIMATION_EXCHANGE_URL: 'not-a-url' }),
+    /EVENT_ANIMATION_EXCHANGE_URL/,
+  )
+
+  assert.equal(resolveEventAnimation(custom.eventAnimations, 'daily'), 'https://cdn.example.com/daily.gif')
+  assert.equal(resolveEventAnimation(custom.eventAnimations, 'shiny'), null)
+  assert.throws(() => resolveEventAnimation(custom.eventAnimations, 'nope'), /unknown event animation/)
 })
 
 test('SPAWN_CHANNELS=* opts into server-wide spawns and an empty list means all channels', () => {
