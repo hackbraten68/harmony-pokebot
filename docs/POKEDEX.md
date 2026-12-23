@@ -6,20 +6,27 @@ face image directly below it.
 
 ## Assets
 
-- All 151 Generation I PNGs live in `assets/pokedex/` and are checked into this
-  repository. Filename format: `<three-digit-id>_<species-name>.png`, for
-  example `001_bulbasaur.png` and `025_pikachu.png`.
+- All 151 Generation I PNGs live in `assets/pokedex/normal/` and are checked
+  into this repository. Filename format:
+  `<three-digit-id>_<species-name>.png`, for example `001_bulbasaur.png` and
+  `025_pikachu.png`.
+- Shiny face sprites live in `assets/pokedex/shiny/` with the same filenames
+  (plus `unknown.png`). They are only referenced when a shiny is involved.
+  `POKEDEX_SHINY_ASSET_BASE_URL` overrides their host; it defaults to
+  `<POKEDEX_ASSET_BASE_URL>/shiny`.
 - `assets/pokedex/unknown.png` is the placeholder for uncaught species: a
   translucent black dot on a transparent 114×104 canvas.
 - No image is read from disk at runtime. The bot sends Harmony a `file` message
   part whose `url` points at the raw GitHub path
-  `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/pokedex/<filename>`.
-  Set `POKEDEX_ASSET_BASE_URL` in `.env` if a different host serves the files.
+  `https://raw.githubusercontent.com/hackbraten68/harmony-pokebot/main/assets/pokedex/normal/<filename>`.
+  Set `POKEDEX_ASSET_BASE_URL` in `.env` if a different host serves the files
+  (it is the root above `normal/` and `shiny/`).
 - Sprite URLs are built from the local catalog. The test suite verifies that
   every catalog species has a matching checked-in PNG, so renames and new
   species fail loudly before release.
-- Shiny catches use the same normal sprite plus a `✨` text marker; there are no
-  separate shiny assets. This keeps the download and commit footprint small.
+- Shiny faces come from the `shiny/` set; the text additionally carries a `✨`
+  marker. Keeping a separate set doubles the commit footprint, so the shiny
+  sprites are optional: a missing folder only affects shiny results.
 
 ## Rendering details
 

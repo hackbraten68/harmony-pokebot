@@ -334,9 +334,8 @@ export function createPlayerStore(
     throw new TypeError(`unknown leaderboard: ${board}`)
   }
 
-  // A spawn fled: every player who threw at it loses their active streak.
-  // A fled spawn only breaks the streak of players who used all their throws
-  // on it and have not caught anything since their last throw.
+  // A spawn fled: every player who used all their throws on it loses their
+  // active streak. A later catch on another spawn does not protect it.
   function resetStreaksForSpawn(spawnId, { maxThrows = 3 } = {}) {
     const id = assertText(spawnId, 'spawn ID')
     if (!Number.isSafeInteger(maxThrows) || maxThrows < 1) {
@@ -344,15 +343,13 @@ export function createPlayerStore(
     }
     return transaction(() => {
       const throwers = raw
-        .prepare(`SELECT t.user_id, COUNT(*) AS throws_used, MAX(t.at) AS last_throw_at,
-            (SELECT MAX(p.caught_at) FROM pokemon_instances p WHERE p.owner_id = t.user_id) AS last_catch_at
+        .prepare(`SELECT t.user_id, COUNT(*) AS throws_used
           FROM throws t WHERE t.spawn_id = ? GROUP BY t.user_id`)
         .all(id)
       const reset = raw.prepare('UPDATE users SET catch_streak = 0 WHERE id = ? AND catch_streak > 0')
       let changed = 0
       for (const row of throwers) {
         if (row.throws_used < maxThrows) continue
-        if (row.last_catch_at && row.last_catch_at > row.last_throw_at) continue
         changed += reset.run(row.user_id).changes
       }
       return { players: throwers.length, reset: changed }
@@ -363,16 +360,25 @@ export function createPlayerStore(
     const id = assertText(userId, 'user ID')
     const player = raw
       .prepare(`SELECT id, username, coins, coins_earned, coins_spent, catch_streak,
-          best_catch_streak, daily_streak, prestige, title, trainer_no, created_at
+          best_catch_streak, daily_streak, prestige, title, trainer_no, created_at,
+          unique_collector_at
         FROM users WHERE id = ?`)
       .get(id)
     if (!player) return null
 
-    const catches = raw
-      .prepare(`SELECT COUNT(*) AS totalCaught, COALESCE(SUM(shiny), 0) AS shinyCount
+    const owned = raw
+      .prepare(`SELECT COUNT(*) AS totalOwned, COALESCE(SUM(shiny), 0) AS shinyCount
         FROM pokemon_instances WHERE owner_id = ?`)
       .get(id)
-    const dex = raw.prepare('SELECT COUNT(*) AS uniqueSpecies FROM dex WHERE user_id = ?').get(id)
+    const dex = raw
+      .prepare(`SELECT COUNT(*) AS uniqueSpecies,
+          COALESCE(SUM(CASE WHEN caught > 0 THEN 1 ELSE 0 END), 0) AS originalSpecies,
+          COALESCE(SUM(caught), 0) AS caughtTotal
+        FROM dex WHERE user_id = ?`)
+      .get(id)
+    const tradesCompleted = raw
+      .prepare("SELECT COUNT(*) AS count FROM trades WHERE status = 'completed' AND (initiator_id = ? OR partner_id = ?)")
+      .get(id, id).count
     return {
       id: player.id,
       username: player.username,
@@ -382,9 +388,13 @@ export function createPlayerStore(
       trainerNo: player.trainer_no,
       createdAt: player.created_at,
       pokeballs: getItemCount(id, 'pokeball'),
-      totalCaught: catches.totalCaught,
+      totalCaught: dex.caughtTotal,
+      totalOwned: owned.totalOwned,
       uniqueSpecies: dex.uniqueSpecies,
-      shinyCount: catches.shinyCount,
+      originalSpecies: dex.originalSpecies,
+      shinyCount: owned.shinyCount,
+      tradesCompleted,
+      uniqueCollectorAt: player.unique_collector_at ?? null,
       catchStreak: player.catch_streak,
       bestCatchStreak: player.best_catch_streak,
       dailyStreak: player.daily_streak,
@@ -396,7 +406,7 @@ export function createPlayerStore(
   function getDex(userId) {
     const id = assertText(userId, 'user ID')
     return raw
-      .prepare('SELECT species_id, caught, shiny FROM dex WHERE user_id = ? ORDER BY species_id')
+      .prepare('SELECT species_id, caught, traded, shiny FROM dex WHERE user_id = ? ORDER BY species_id')
       .all(id)
   }
 

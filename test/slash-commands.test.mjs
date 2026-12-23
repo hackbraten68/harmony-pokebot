@@ -27,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'bag', 'inv', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'announce', 'top', 'research', 'exchange', 'craft', 'whoami', 'help'],
+    ['start', 'bal', 'bag', 'inv', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'announce', 'top', 'research', 'exchange', 'craft', 'trade', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -429,10 +429,13 @@ test('/dex shows a compact 151 grid and filtered sprite lists', () => {
       interaction('dex', undefined, [{ name: 'grid', type: 5, value: true }]),
       { playerStore: store, capabilities: ['cards'] },
     )
+    assert.equal(gridCard.length, 1)
     assert.equal(gridCard[0].type, 'card')
-    assert.equal(gridCard[0].title, '🗺️ All 151')
+    assert.equal(gridCard[0].title, '🗺️ Dex ranges')
     assert.equal(gridCard[0].aside.value, '2/151')
-    assert.match(gridCard[1].text, /001●/)
+    const rangeBlock = gridCard[0].blocks.find((block) => block.kind === 'fields')
+    assert.deepEqual(rangeBlock.items[0], { label: '001–030', value: '2/30' })
+    assert.equal(rangeBlock.items.length, 6)
 
     const summaryAgain = executeSlashCommand(
       interaction('dex', undefined, [{ name: 'detail', type: 5, value: false }]),
@@ -489,6 +492,60 @@ test('/dex detail caps the sprite list and points to filters', () => {
     const text = content.filter((part) => part.type === 'text').map((part) => part.text).join('')
     assert.match(text, /20\/25 shown/)
     assert.match(text, /narrow it with \/dex filter/)
+  })
+})
+
+test('/dex accepts a numeric range for sprite lists and the grid', () => {
+  const textOf = (content) => Array.isArray(content)
+    ? content.filter((part) => part.type === 'text').map((part) => part.text).join('')
+    : content
+  const filesOf = (content) => Array.isArray(content) ? content.filter((part) => part.type === 'file') : []
+  withStore(({ store, database }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const at = new Date().toISOString()
+    const insert = database.raw.prepare(
+      'INSERT INTO dex (user_id, species_id, caught, shiny, first_at) VALUES (?, ?, ?, ?, ?)',
+    )
+    insert.run('user-1', 1, 1, 0, at)
+    insert.run('user-1', 2, 2, 1, at)
+    insert.run('user-1', 3, 1, 0, at)
+    insert.run('user-1', 25, 1, 0, at)
+
+    const detail = executeSlashCommand(
+      interaction('dex', undefined, [{ name: 'filter', type: 3, value: '001-003' }]),
+      { playerStore: store },
+    )
+    assert.match(textOf(detail), /#001 Bulbasaur ×1/)
+    assert.match(textOf(detail), /#002 Ivysaur ×2 ✨/)
+    assert.match(textOf(detail), /#003 Venusaur ×1/)
+    assert.doesNotMatch(textOf(detail), /Pikachu/)
+    assert.equal(filesOf(detail).length, 3)
+
+    const grid = executeSlashCommand(
+      interaction('dex', undefined, [
+        { name: 'grid', type: 5, value: true },
+        { name: 'filter', type: 3, value: '1-3' },
+      ]),
+      { playerStore: store },
+    )
+    assert.match(grid, /Filter: 1-3/)
+    assert.equal((grid.match(/\d{3}[●✦·]/g) ?? []).length, 3)
+    assert.doesNotMatch(grid, /025/)
+
+    const gridCard = executeSlashCommand(
+      interaction('dex', undefined, [
+        { name: 'grid', type: 5, value: true },
+        { name: 'filter', type: 3, value: '001-003' },
+      ]),
+      { playerStore: store, capabilities: ['cards'] },
+    )
+    assert.equal(gridCard[0].title, '🗺️ 3 shown')
+
+    const reversed = executeSlashCommand(
+      interaction('dex', undefined, [{ name: 'filter', type: 3, value: '010-001' }]),
+      { playerStore: store },
+    )
+    assert.match(reversed, /No Pokédex entries match/)
   })
 })
 
@@ -584,6 +641,56 @@ test('/catch forwards the ball option and attaches the outcome animation GIF', (
     })
     assert.equal(typeof disabledReply, 'string')
     assert.match(disabledReply, /Caught \*\*pikachu\*\*/)
+  })
+})
+
+test('/catch reminds the trainer privately when research completes', () => {
+  withStore(({ store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    const catchService = {
+      attemptCatch: () => ({
+        status: 'caught',
+        species: { name: 'pikachu' },
+        shiny: false,
+        ball: { name: 'Poké Ball' },
+        reward: 25,
+      }),
+    }
+    const calls = []
+    const questService = {
+      recordCatch: (input) => {
+        calls.push(input)
+        return [
+          { slot: 1, quest: { text: 'Catch 2 Pokémon', target: 2 }, progress: 2 },
+          { slot: 2, quest: { text: 'Catch a Shiny', target: 1 }, progress: 0 },
+        ]
+      },
+    }
+    const dependencies = {
+      playerStore: store,
+      catchService,
+      questService,
+      config: { game: { catchAnimations: { success: null, fail: null } } },
+    }
+
+    const reply = executeSlashCommand(interaction('catch'), dependencies)
+    assert.equal(typeof reply, 'string')
+    assert.match(reply, /Research complete: Catch 2 Pokémon/)
+    assert.match(reply, /\/research claim:1/)
+    assert.doesNotMatch(reply, /Catch a Shiny/)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].userId, 'user-1')
+
+    const cardReply = executeSlashCommand(interaction('catch'), {
+      ...dependencies,
+      capabilities: new Set(['cards']),
+    })
+    assert.equal(cardReply[0].type, 'card')
+    const chip = cardReply[0].blocks.find(
+      (block) => block.kind === 'chips' && block.title === 'Research complete',
+    )
+    assert.ok(chip)
+    assert.deepEqual(chip.items, [{ text: '🔬 Catch 2 Pokémon · /research claim:1' }])
   })
 })
 

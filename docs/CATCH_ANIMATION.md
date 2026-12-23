@@ -142,6 +142,7 @@ Event GIFs live under `assets/animations/events/<event>/`:
 | Shiny spawn | `events/shiny/` | `shiny-spawn-prism-v2.gif` | spawn announcement / hint edit |
 | Legendary spawn | `events/legendary/` | `legendary-boss-spawn-meteor-v2.gif` | spawn announcement / hint edit |
 | Trade exchange | `events/trade/` | `trade-exchange-warp-portal-v2.gif` | `/exchange` on a successful redeem |
+| Trade complete | `events/trade/` | `trade-link-cable-classic-v1.gif` | `/trade` on a completed trade |
 | Egg hatch | `events/egg/` | `egg-hatch-golden-shiny-v2.gif` | reserved – no egg system yet |
 
 - A legendary spawn wins over the shiny animation when a spawn is both.

@@ -44,10 +44,11 @@ daily cap). Reaching 25, 50, 100 and 151 unique species pays one-time coin and
 ball milestones.
 
 Catch streaks add a small coin bonus on every catch: `+2` per streak level, up
-to `+25`. Streak 2 pays a Poké Ball, streak 5 a Great Ball and every 10th catch
-in a row an Ultra Ball. A streak only resets when a spawn flees after you used
-all your throws on it and you have not caught anything since that throw.
-Stopping early protects the streak; missed throws alone do not break it. Check the current and best streak in `/stats`
+to `+25`. Streak 2 pays a Poké Ball, streak 5 a Great Ball, every 10th catch
+in a row an Ultra Ball and a 100 catch streak a Master Ball. A streak breaks as soon as you miss with your last
+throw on a spawn – three misses on one Pokémon – no matter whether it later
+flees or is caught by another player. Stopping early protects the streak.
+Check the current and best streak in `/stats`
 and the ranking in `/top streak`.
 
 While many trainers chat, the server enters **hype** and wild Pokémon appear
@@ -113,6 +114,7 @@ Two special lures use a separate slot and can run alongside a berry:
 | `/research [claim]` | Daily quests and rewards |
 | `/exchange [item]` | Spend research points on items |
 | `/craft [recipe]` | Craft items from ingredients |
+| `/trade [action] [user] [pokemon] [code] [version]` | Trade Pokémon with another trainer |
 | `/whoami` | Show your user ID |
 
 Admin-only: `/spawn [species]` forces a spawn by name or National Dex number,
@@ -127,6 +129,37 @@ the missing Dex numbers as ranges. `/dex grid` shows all 151 as a compact grid
 species as small face sprites. `/dex filter:shiny`, `/dex filter:pikachu` or
 `/dex filter:25` narrows it to matching sprites (at most 20 per answer).
 `/dex` is always private.
+
+`/dex` is always private. It counts a species you received through a trade as
+**obtained** (`⇄`), but only wild catches count as **original catches** – the
+summary shows both numbers.
+
+## Trading
+
+You can swap one Pokémon with another trainer. Both offers are held safely by
+the bot until both of you confirm; nothing can be lost or pulled out twice.
+
+```
+/trade action:open user:<name> [pokemon]
+/trade action:accept code:<code>
+/trade action:offer pokemon:<name|number|#tag> [code]
+/trade action:confirm code:<code> version:<n>
+/trade action:cancel [code]
+```
+
+- Both Pokémon must have the **same rarity**, and shiny only trades for shiny.
+- Both trainers pay a fee (common 100, uncommon 250, rare 750, legendary 2500
+  coins; shiny doubles it). Nothing is charged if the trade is cancelled or
+expires.
+- Limit: 10 trades per day, 1 legendary trade per day, one trade at a time,
+  10 minutes to finish it. Your account must be 24 h old and have caught 10
+  Pokémon yourself.
+- A Pokémon can only be traded **once in its life** – after that it stays with
+  its new trainer forever.
+- A traded species fills your Pokédex as obtained and can complete Dex
+  milestones, but it never counts as a catch, a catch streak or research.
+- If you complete all 151 species by catching every one yourself, you unlock
+the one-time **Unique Collector** notice.
 
 ## FAQ
 

@@ -35,6 +35,12 @@ function parseBoolean(raw, fallback, label = 'boolean') {
   throw new Error(`${label} must be true or false, got "${raw}"`)
 }
 
+function parseHour(raw, fallback, label = 'hour') {
+  const hour = Math.trunc(parseNonNegativeNumber(raw, fallback, label))
+  if (hour > 23) throw new Error(`${label} must be between 0 and 23, got "${raw}"`)
+  return hour
+}
+
 function parseChance(raw, fallback, label = 'chance') {
   if (raw === undefined || raw === null || raw === '') return fallback
   const value = Number(raw)
@@ -107,6 +113,7 @@ export const EVENT_ANIMATION_KEYS = Object.freeze([
   'shiny',
   'legendary',
   'exchange',
+  'trade',
   'egg',
 ])
 
@@ -115,6 +122,7 @@ export const DEFAULT_EVENT_ANIMATION_URLS = Object.freeze({
   shiny: `${EVENT_ANIMATION_ASSET_BASE}/shiny/shiny-spawn-prism-v2.gif`,
   legendary: `${EVENT_ANIMATION_ASSET_BASE}/legendary/legendary-boss-spawn-meteor-v2.gif`,
   exchange: `${EVENT_ANIMATION_ASSET_BASE}/trade/trade-exchange-warp-portal-v2.gif`,
+  trade: `${EVENT_ANIMATION_ASSET_BASE}/trade/trade-link-cable-classic-v1.gif`,
   // Reserved for the planned egg system; nothing renders it yet.
   egg: `${EVENT_ANIMATION_ASSET_BASE}/egg/egg-hatch-golden-shiny-v2.gif`,
 })
@@ -214,6 +222,13 @@ export const DEFAULT_MILESTONES = Object.freeze([
   Object.freeze({ count: 151, coins: 5000, items: Object.freeze({ ultraball: 25 }) }),
 ])
 
+export const DEFAULT_TRADE_FEES = Object.freeze({
+  common: 100,
+  uncommon: 250,
+  rare: 750,
+  legendary: 2500,
+})
+
 export function resolveBall(input) {
   if (!input) return BALLS.pokeball
   const normalized = String(input).trim().toLowerCase().replace(/[\s_-]+/g, '')
@@ -306,6 +321,7 @@ export function createGameConfig(env = {}) {
       Object.freeze({ streak: 2, item: 'pokeball', quantity: 1 }),
       Object.freeze({ streak: 5, item: 'greatball', quantity: 1 }),
       Object.freeze({ streak: 10, item: 'ultraball', quantity: 1 }),
+      Object.freeze({ streak: 100, item: 'masterball', quantity: 1 }),
     ]),
     streakRepeat: Object.freeze({ every: 10, item: 'ultraball', quantity: 1 }),
     shinyOdds: Math.trunc(parsePositiveNumber(env.SHINY_ODDS, 512)),
@@ -337,6 +353,57 @@ export function createGameConfig(env = {}) {
     ]),
     dailyPrestigeTitles: Object.freeze(['Streak Geek', 'Streak Expert', 'Streak Master']),
     maxBuyQuantity: Math.trunc(parsePositiveNumber(env.MAX_BUY_QUANTITY, 100)),
+    trading: Object.freeze({
+      ttlMs: parsePositiveNumber(env.TRADE_TTL_MINUTES, 10, 'TRADE_TTL_MINUTES') * 60_000,
+      dailyLimit: Math.trunc(parsePositiveNumber(env.TRADE_DAILY_LIMIT, 10, 'TRADE_DAILY_LIMIT')),
+      legendaryDailyLimit: Math.trunc(
+        parseNonNegativeNumber(
+          env.TRADE_LEGENDARY_DAILY_LIMIT,
+          1,
+          'TRADE_LEGENDARY_DAILY_LIMIT',
+        ),
+      ),
+      minAccountAgeMs:
+        parseNonNegativeNumber(
+          env.TRADE_MIN_ACCOUNT_AGE_HOURS,
+          24,
+          'TRADE_MIN_ACCOUNT_AGE_HOURS',
+        ) * 3_600_000,
+      minOwnCatches: Math.trunc(
+        parseNonNegativeNumber(env.TRADE_MIN_OWN_CATCHES, 10, 'TRADE_MIN_OWN_CATCHES'),
+      ),
+      shinyFeeMultiplier: parsePositiveNumber(
+        env.TRADE_SHINY_FEE_MULTIPLIER,
+        2,
+        'TRADE_SHINY_FEE_MULTIPLIER',
+      ),
+      fees: Object.freeze({
+        common: Math.trunc(
+          parseNonNegativeNumber(
+            env.TRADE_FEE_COMMON,
+            DEFAULT_TRADE_FEES.common,
+            'TRADE_FEE_COMMON',
+          ),
+        ),
+        uncommon: Math.trunc(
+          parseNonNegativeNumber(
+            env.TRADE_FEE_UNCOMMON,
+            DEFAULT_TRADE_FEES.uncommon,
+            'TRADE_FEE_UNCOMMON',
+          ),
+        ),
+        rare: Math.trunc(
+          parseNonNegativeNumber(env.TRADE_FEE_RARE, DEFAULT_TRADE_FEES.rare, 'TRADE_FEE_RARE'),
+        ),
+        legendary: Math.trunc(
+          parseNonNegativeNumber(
+            env.TRADE_FEE_LEGENDARY,
+            DEFAULT_TRADE_FEES.legendary,
+            'TRADE_FEE_LEGENDARY',
+          ),
+        ),
+      }),
+    }),
     catchAnimations: {
       success: defaultAnimationSuccess,
       fail: defaultAnimationFail,
@@ -405,6 +472,11 @@ export function loadConfig(env = process.env) {
       intervalMs: parsePositiveNumber(env.RETENTION_INTERVAL_HOURS, 24, 'RETENTION_INTERVAL_HOURS') * 3_600_000,
       batchSize: 200,
     },
+    digest: {
+      enabled: parseBoolean(env.DIGEST_ENABLED, false, 'DIGEST_ENABLED'),
+      channelId: env.DIGEST_CHANNEL_ID?.trim() || null,
+      hourUtc: parseHour(env.DIGEST_HOUR_UTC, 8, 'DIGEST_HOUR_UTC'),
+    },
     hype: {
       enabled: parseBoolean(env.HYPE_ENABLED, true, 'HYPE_ENABLED'),
       windowMs: parsePositiveNumber(env.HYPE_WINDOW_MINUTES, 10, 'HYPE_WINDOW_MINUTES') * 60_000,
@@ -437,6 +509,7 @@ export function loadConfig(env = process.env) {
     },
     adminUserIds,
     pokedexAssetBaseUrl: env.POKEDEX_ASSET_BASE_URL?.trim() || DEFAULT_POKEDEX_ASSET_BASE_URL,
+    pokedexShinyAssetBaseUrl: env.POKEDEX_SHINY_ASSET_BASE_URL?.trim() || null,
     emojiNames: Object.fromEntries(
       Object.keys(BALLS).map((id) => [
         id,

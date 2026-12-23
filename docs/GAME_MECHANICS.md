@@ -85,7 +85,7 @@ the buffer, its oldest entry is released so the weights stay exact.
 | Ultra Ball | 200 | 2.0 | 90 %* | 80 % | 40 % | 10 % |
 
 \* capped at 90 %. The exception is the **Master Ball**: it is never sold, always
-catches, and is only earned at the day-30 daily milestone.
+catches, and is earned at the day-30 daily milestone or once at 100 total catches.
 
 Ball aliases: `poke` / `pb`, `great` / `gb`, `ultra` / `ub`. `/start` grants
 **200 coins + 10 Poké Balls**; `/buy` accepts 1–100 balls per purchase.
@@ -111,8 +111,8 @@ duplicate it.
 At shop prices the expected value is about 65 coins per drop, or roughly 23
 coins per successful catch at the default chance. A drop is shown both in the
 private catch reply and in the public caught message. Master Balls never drop;
-the day-30 daily stays their only regular source. Set `CATCH_DROP_CHANCE=0` to
-disable drops.
+the day-30 daily and the one-time 100-catch milestone are their only sources.
+Set `CATCH_DROP_CHANCE=0` to disable drops.
 
 ## Items and effects
 
@@ -162,11 +162,12 @@ for 10 min), Lure (250, 2.5× for 20 min).
   - 50 species → 500 coins + 3 Ultra Balls
   - 100 species → 1500 coins + 10 Ultra Balls
   - 151 species → 5000 coins + 25 Ultra Balls
-- **Catch streak:** every successful catch extends it. It resets only when a
-  spawn flees after the player used all their throws on it and they have not
-  caught anything since that throw. Stopping early protects the streak. Coins: `min(25, (streak − 1) × 2)`; ball
-  rewards at streak 2 (Poké Ball), 5 (Great Ball) and every multiple of 10
-  (Ultra Ball). `/top streak` ranks the best streak, `/stats` shows the current
+- **Catch streak:** every successful catch extends it. It breaks as soon as
+  the player misses with their last throw on a spawn, independent of the
+  spawn's later fate (flee or another player's catch). Stopping early protects
+  the streak. Coins: `min(25, (streak − 1) × 2)`; ball
+  rewards at streak 2 (Poké Ball), 5 (Great Ball), 100 (Master Ball) and every
+  other multiple of 10 (Ultra Ball). `/top streak` ranks the best streak, `/stats` shows the current
   and best streak.
 - All balance changes are recorded in `transactions`; balances cannot become
   negative.
@@ -177,7 +178,9 @@ for 10 min), Lure (250, 2.5× for 20 min).
   from `src/data/quests.json`, so a restart never rerolls them.
 - Quest kinds: catch total, catch a type, catch a rarity, catch a shiny, reach
   a catch streak.
-- Successful catches feed progress; a claimed quest stops progressing.
+- Successful catches feed progress; a claimed quest stops progressing. The
+  private catch reply reminds the trainer when a quest is complete, so the
+  claim is not forgotten before the daily rotation.
 - `/research` lists the day's quests and research points;
   `/research claim:<slot>` pays the reward once, in one transaction.
 - Rewards are research points and items. Legendary and shiny quests are rare
@@ -194,7 +197,10 @@ for 10 min), Lure (250, 2.5× for 20 min).
 Every successful catch inserts a row into `pokemon_instances` with its own ID,
 owner, species, shiny flag, ball and spawn reference. The `dex` table tracks
 unique species, caught count, shiny flag and first-catch metadata; duplicates
-remain in the collection and are counted per species.
+remain in the collection and are counted per species. `dex.caught` only counts
+wild catches. `dex.traded` counts how many Pokémon of that species were
+received through trades, so a species can be registered in the Pokédex
+(*obtained*) without ever having been caught (*original catch*).
 
 `/dex` is always **private** (ephemeral): a summary with per-rarity progress,
 your caught species and the missing Dex numbers as ranges. `/dex grid` shows
@@ -202,6 +208,45 @@ the full 151-species grid, and `/dex detail` lists sprites without pagination �
 caught species only by default, or filtered by `shiny`, species name or Dex
 number, capped at 20 entries per answer. A shiny catch is marked with `✨`;
 there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
+
+## Trading
+
+Two trainers swap exactly one Pokémon through the bot as an escrow. A trade row
+moves through `open → accepted → completed`, with `cancelled` and `expired` as
+the terminal alternatives. Every action runs in one `BEGIN IMMEDIATE` SQLite
+transaction:
+
+1. `/trade action:open user:<name>` creates the trade and posts a public invite
+   mentioning the partner; the initiator may offer a Pokémon right away.
+2. `/trade action:accept` lets the invited trainer join.
+3. Each side offers one Pokémon with `/trade action:offer pokemon:<name|number|#tag>`.
+   The offered instance is reserved in `trade_locks` (primary key on
+   `instance_id`), so it can never be in two trades at once. A new offer
+   increments `trades.version` and clears both confirmations.
+4. `/trade action:confirm version:<n>` records the confirmation for exactly
+   that version. When both sides confirmed the same version, the bot
+   revalidates ownership, locks, fees, limits and equivalence inside the
+   transaction, then swaps ownership, debits both fees, updates both Pokédexes,
+   checks milestones and writes `pokemon_trades`.
+
+Rules:
+
+- 1:1 only, exact same rarity and shiny only for shiny. Level, EVs and gender
+  are ignored on purpose.
+- Both trainers pay the fee for the traded rarity; shiny doubles it:
+  common 100, uncommon 250, rare 750, legendary 2500 coins per trainer.
+  Fees are only debited on completion – cancelling or expiring is free.
+- At most 10 completed trades per UTC day and 1 legendary trade per day per
+  trainer; one open trade at a time; trades expire after 10 minutes.
+- Accounts must be at least 24 h old and have 10 self-caught Pokémon.
+- A Pokémon can be traded **once ever**: `pokemon_trades.instance_id` is a
+  primary key, and any further offer is rejected. `original_owner_id` never
+  changes.
+- Receiving a species registers it as obtained (`dex.traded + 1`, `caught`
+  unchanged, shiny flag raised) and can pay Pokédex milestones. Trades never
+  trigger catch rewards, catch quests or catch streaks.
+- When a trainer has `dex.caught > 0` for all 151 species, `users.unique_collector_at`
+  is set once and the catch reply announces the Unique Collector.
 
 ## Commands
 
@@ -221,6 +266,7 @@ there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 | `/research [claim]` | private | Daily quests, progress and rewards |
 | `/exchange [item]` | private | Spend research points on items |
 | `/craft [recipe]` | private | Craft items from ingredients |
+| `/trade [action] [user] [pokemon] [code] [version]` | private | Escrow trade with another trainer |
 | `/whoami` | private | Show your Harmony user ID |
 | `/help` | private | Command overview |
 | `/spawn [species]` | admin | Force a spawn |
@@ -234,10 +280,12 @@ answers with a native card containing a ranking block; `/bal`, `/bag`/`/inv`,
 cards; `/help` becomes a Gen-1-style menu card; the `/dex` overview
 gets a summary card (completion progress, caught/shinies, next milestone); the
 `/catch` outcome and the public caught message become catch cards (the
-animation GIF and the face sprite stay separate file parts); and spawn
-announcements use a card with the species, type emoji, rarity and remaining
-time (the artwork stays a separate file part). Older instances get
-the plain text versions. `GET /users/@me` and `READY` list the capability.
+animation GIF and the face sprite stay separate file parts); `/trade` answers
+with a trade card showing both offers, the confirmation state and the exact
+confirm command; and spawn announcements use a card with the species, type
+emoji, rarity and remaining time (the artwork stays a separate file part).
+Older instances get the plain text versions. `GET /users/@me` and `READY` list
+the capability.
 
 ## Intentionally not implemented
 

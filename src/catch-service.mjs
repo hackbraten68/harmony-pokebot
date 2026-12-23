@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { BALLS, resolveBall } from './config.mjs'
+import { checkUniqueCollector, claimDexMilestones } from './dex-milestones.mjs'
 import { ITEMS } from './items.mjs'
 import { getPokemonById } from './pokemon.mjs'
 
@@ -134,12 +135,20 @@ export function createCatchService({
         .run(event, spawn.id, id, ball.id, chance, rolled, caught ? 1 : 0, at)
 
       if (!caught) {
+        const throwNumber = usedThrows + 1
+        // The last throw missed: the catch streak ends here, regardless of
+        // what happens to the spawn afterwards (flee or another player's catch).
+        const streakBroken = throwNumber >= game.maxThrowsPerSpawn
+        if (streakBroken) {
+          raw.prepare('UPDATE users SET catch_streak = 0 WHERE id = ? AND catch_streak > 0').run(id)
+        }
         return {
           status: 'miss',
           species,
           ball,
-          throwNumber: usedThrows + 1,
+          throwNumber,
           maxThrows: game.maxThrowsPerSpawn,
+          streakBroken,
         }
       }
 
@@ -164,30 +173,15 @@ export function createCatchService({
           .run(spawn.shiny, id, spawn.species_id)
       }
       const dexCount = raw.prepare('SELECT COUNT(*) AS count FROM dex WHERE user_id = ?').get(id).count
-
-      const milestones = []
-      for (const milestone of game.milestones ?? []) {
-        if (dexCount < milestone.count) continue
-        const claimed = raw
-          .prepare(`INSERT INTO milestones (user_id, milestone, claimed_at) VALUES (?, ?, ?)
-            ON CONFLICT(user_id, milestone) DO NOTHING`)
-          .run(id, milestone.count, at)
-        if (claimed.changes !== 1) continue
-
-        const milestoneCoins = milestone.coins ?? 0
-        if (milestoneCoins > 0) {
-          raw.prepare('UPDATE users SET coins = coins + ?, coins_earned = coins_earned + ? WHERE id = ?')
-            .run(milestoneCoins, milestoneCoins, id)
-          raw.prepare('INSERT INTO transactions (event_id, user_id, delta, reason, at) VALUES (?, ?, ?, ?, ?)')
-            .run(`${event}:milestone:${milestone.count}`, id, milestoneCoins, 'milestone', at)
-        }
-        for (const [item, quantity] of Object.entries(milestone.items ?? {})) {
-          raw.prepare(`INSERT INTO inventory (user_id, item, count) VALUES (?, ?, ?)
-            ON CONFLICT(user_id, item) DO UPDATE SET count = inventory.count + excluded.count`)
-            .run(id, item, quantity)
-        }
-        milestones.push({ count: milestone.count, coins: milestoneCoins, items: milestone.items ?? {} })
-      }
+      const milestones = claimDexMilestones({
+        raw,
+        userId: id,
+        dexCount,
+        milestones: game.milestones ?? [],
+        eventPrefix: event,
+        at,
+      })
+      const collector = checkUniqueCollector({ raw, userId: id, at })
 
       // Catch streak: a successful catch extends it, a flee resets it.
       const streakRow = raw
@@ -261,6 +255,8 @@ export function createCatchService({
         reward,
         firstCatch,
         dexCount,
+        originalDexCount: collector.originalSpecies,
+        uniqueCollector: collector.unlocked,
         milestones,
         catchStreak,
         bestCatchStreak,
@@ -303,12 +299,17 @@ export function formatCatchResult(result) {
           return `\n🏅 Milestone ${milestone.count} species! +${milestone.coins} coins${items ? `, ${items}` : ''}`
         })
         .join('')
+      const uniqueCollectorLine = result.uniqueCollector
+        ? '\n👑 Unique Collector! You caught all 151 Kanto species yourself without relying on trades!'
+        : ''
       return `🎉 Caught **${name}**${result.shiny ? ' ✨ SHINY!' : ''} with a ${result.ball.name}! +${result.reward} coins${
         result.firstCatch ? ' (new Pokédex entry, bonus applied)' : ''
-      }${result.drop ? `\n🎁 Found: ${result.drop.name}` : ''}${milestones}`
+      }${result.drop ? `\n🎁 Found: ${result.drop.name}` : ''}${milestones}${uniqueCollectorLine}`
     }
     case 'miss':
-      return `💨 ${name} broke free! Throws left: ${result.maxThrows - result.throwNumber}`
+      return `💨 ${name} broke free! Throws left: ${result.maxThrows - result.throwNumber}${
+        result.streakBroken ? '\n💔 Catch streak lost.' : ''
+      }`
     case 'limit':
       return `You already used all ${result.maxThrows} throws on this ${name}.`
     case 'cooldown':

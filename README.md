@@ -147,6 +147,10 @@ harmony-bot/
 │   ├── grants.mjs       # one-time item grants for existing players
 │   ├── emoji-catalog.mjs # resolves configured ball emojis through GET /emojis
 │   ├── pokedex-assets.mjs # sprite URL mapping and detail limit
+│   ├── digest.mjs       # optional daily catch digest (restart-safe)
+│   ├── trade-service.mjs # escrow trades: locks, fees, 1:1 swap, Pokédex
+│   ├── trade-announcer.mjs # public trade invite and completion messages
+│   ├── dex-milestones.mjs # shared Dex milestone payouts + Unique Collector
 │   ├── slash-commands.mjs # all player, game and admin commands
 │   ├── gateway.mjs      # WebSocket identify, heartbeat and reconnect
 │   └── data/            # checked-in Gen 1 catalog JSON
@@ -194,6 +198,7 @@ spawn announcements and their public catch/flee edits.
 | `/research [claim]` | private | Daily field research quests and rewards |
 | `/exchange [item]` | private | Spend research points on berries and lures |
 | `/craft [recipe]` | private | Craft lures from berries and balls |
+| `/trade [action] [user] [pokemon] [code] [version]` | private | Escrow trade with another trainer (see [Trading](#trading)) |
 | `/whoami` | private | Show your Harmony user ID |
 | `/spawn [species]` | admin | Force a spawn in the current channel |
 | `/announce post:<slug> [channel]` | admin | Post a Markdown announcement to the announcement, guide or trainer chat channel |
@@ -220,6 +225,12 @@ The most useful overrides for a live server:
 | `ANNOUNCEMENT_CHANNEL_ID` | empty | Channel for `/announce` release notes |
 | `TRAINER_GUIDE_CHANNEL_ID` | empty | Channel for trainer guide updates |
 | `TRAINER_CHAT_CHANNEL_ID` | empty | Trainer chat for short season-event broadcasts |
+| `DIGEST_ENABLED` / `DIGEST_CHANNEL_ID` / `DIGEST_HOUR_UTC` | `false` / empty / `8` | Daily catch digest of the previous UTC day, posted at the configured hour |
+| `TRADE_FEE_COMMON` / `TRADE_FEE_UNCOMMON` / `TRADE_FEE_RARE` / `TRADE_FEE_LEGENDARY` | `100` / `250` / `750` / `2500` | Coins each trainer pays per trade, by rarity |
+| `TRADE_SHINY_FEE_MULTIPLIER` | `2` | Fee multiplier when both Pokémon are shiny |
+| `TRADE_DAILY_LIMIT` / `TRADE_LEGENDARY_DAILY_LIMIT` | `10` / `1` | Completed trades per UTC day per trainer |
+| `TRADE_TTL_MINUTES` | `10` | How long an open trade stays valid |
+| `TRADE_MIN_ACCOUNT_AGE_HOURS` / `TRADE_MIN_OWN_CATCHES` | `24` / `10` | Anti-alt-account requirements |
 | `SPAWN_EFFECT_MAX_MULTIPLIER` | `4` | Cap for item × event spawn-rate multipliers |
 | `CATCH_DROP_CHANCE` | `0.35` | Chance that a successful catch also drops a ball, berry or lure; `0` disables drops |
 | `HYPE_ENABLED` / `HYPE_MAX_MULTIPLIER` | `true` / `2` | Faster spawns while many trainers are active |
@@ -228,8 +239,9 @@ The most useful overrides for a live server:
 | `DAILY_COIN_GROWTH` / `DAILY_MAX_STREAK` | `10` / `30` | Daily streak reward growth and prestige length |
 | `MESSAGE_RETENTION_DAYS` | `30` | Delete bot-owned Harmony messages after this age |
 | `SPAWN_RETENTION_DAYS` / `TRANSACTION_RETENTION_DAYS` | `90` / `365` | Local SQLite history pruning |
-| `POKEDEX_ASSET_BASE_URL` | GitHub raw path | Host for the checked-in `assets/pokedex/` PNGs |
-| `EVENT_ANIMATION_*_URL` | bundled v2 GIFs | Event GIFs for `/daily`, shiny/legendary spawns and `/exchange`; `off` disables one |
+| `POKEDEX_ASSET_BASE_URL` | GitHub raw path | Root host for the checked-in `assets/pokedex/` tree (`normal/`, `shiny/`) |
+| `POKEDEX_SHINY_ASSET_BASE_URL` | `<base>/shiny` | Host for the shiny face sprites |
+| `EVENT_ANIMATION_*_URL` | bundled GIFs | Event GIFs for `/daily`, shiny/legendary spawns, `/exchange` and `/trade`; `off` disables one |
 | `POKEBALL_EMOJI_NAME`, `GREATBALL_EMOJI_NAME`, `ULTRABALL_EMOJI_NAME` | ball IDs | Uploaded Harmony emoji names; missing emojis fall back to text |
 | `ADMIN_USER_IDS` | empty | Harmony user IDs allowed to use `/spawn` and `/announce` |
 | `DB_PATH`, `BACKUP_DIR` | `./data/harmony-bot.db`, `./data/backups` | Local persistence locations |
@@ -314,6 +326,42 @@ sends URLs to Harmony.
 
 See [`docs/POKEDEX.md`](docs/POKEDEX.md).
 
+## Trading
+
+`/trade` swaps one Pokémon between two trainers through the bot as an
+escrow: both offers are locked, both trainers confirm the exact same offer
+version, and only then does one SQLite transaction move ownership, debit both
+fees, register the received species in the Pokédex and write the immutable
+trade history.
+
+```
+/trade action:open user:<name> [pokemon]
+/trade action:accept code:<code>
+/trade action:offer pokemon:<name|number|#tag> [code]
+/trade action:confirm code:<code> version:<n>
+/trade action:cancel [code]
+/trade action:status | inspect | history
+```
+
+Rules:
+
+- 1:1 only; exact same rarity on both sides and shiny only for shiny.
+- Both trainers pay the fee for the traded rarity (shiny ×2): 100 / 250 /
+  750 / 2500 coins for common / uncommon / rare / legendary.
+- At most 10 completed trades per UTC day, and 1 legendary trade per day.
+- One open trade per trainer, 10-minute expiry; accounts must be 24 h old
+  with 10 self-caught Pokémon. Cancelling is free.
+- A Pokémon can be traded **once in its lifetime** – after the trade it is
+  permanently bound to its new trainer.
+- The Pokédex records a traded species as *obtained* (`📖`), never as
+  *caught* (`🎯`); `caught` still only counts wild catches. Dex milestones
+  count obtained species. A trainer who registered all 151 species by
+  catching them personally unlocks the one-time **Unique Collector** notice.
+
+The trade invite is posted publicly in the channel and mentions the partner;
+the command replies stay private. All transfer rules live in
+[`docs/GAME_MECHANICS.md`](docs/GAME_MECHANICS.md).
+
 ## Operations
 
 - `npm test` runs the whole `node:test` suite (catalog, database, catching,
@@ -345,7 +393,7 @@ and teasers do not promise them:
   [`docs/CATCH_ANIMATION.md`](docs/CATCH_ANIMATION.md)).
 - Ephemeral reply UX (collapsing/auto-dismissing the catch GIF).
 - Public Pokédex showcase; `/dex` stays private by decision.
-- Traded Pokémon, achievements, missions and seasonal events.
+- Achievements, missions and seasonal events.
 
 Reference material for later Harmony integrations: `docs/build/rest.md` and
 `docs/build/gateway.md` in the Harmony repository.

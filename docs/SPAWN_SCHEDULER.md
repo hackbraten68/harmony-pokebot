@@ -87,7 +87,7 @@ rewards live in `src/catch-service.mjs` and the `/catch` command.
   shown at the image's natural size. The official artwork is large; the catalog
   also stores a 96×96 sprite fallback if a smaller spawn image is preferred.
   The *Pokédex* uses separate checked-in 114×104 face sprites from
-  `assets/pokedex/`; see [`POKEDEX.md`](POKEDEX.md).
+  `assets/pokedex/normal/` and `assets/pokedex/shiny/`; see [`POKEDEX.md`](POKEDEX.md).
 
 The local species catalog is the only runtime source of Pokémon metadata. The
 scheduler makes no PokéAPI calls. Image URL availability and redistribution

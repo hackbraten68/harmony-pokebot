@@ -332,6 +332,7 @@ meta(
 | `/research [claim]` | Daily field-research quests and rewards |
 | `/exchange [item]` | Spend research points on items |
 | `/craft [recipe]` | Craft items from ingredients |
+| `/trade [action] [user] [pokemon] [code] [version]` | Escrow trade with another trainer |
 
 ### Slash – public
 
@@ -380,7 +381,6 @@ A looser, regularly updated ordering of these ideas lives in
 **Phase 3 – community**
 
 - time-limited community events – e.g. **Safari Weekend** (2× rare spawn weight + a shared server goal like *"Catch 100 Pokémon together this weekend -> 250 coins for every participating player"*)
-- player-to-player trading (built on `pokemon_instances`)
 - extended leaderboards
 
 ## Future idea (v2): team battles & Harmony Activities
