@@ -1,4 +1,8 @@
+![Pokébot: Kanto Adventures](assets/banners/pokebot-kanto-adventures-600x240-electric-v2.gif)
+
 # harmony-bot
+
+[![Join Pokébot: Kanto Adventures](https://chat.examinator.dev/api/federation/widget/invite/92Z00B3S/badge.svg?lang=de)](https://chat.examinator.dev/invite/92Z00B3S)
 
 A casual Generation I Pokémon collection bot for
 [Harmony](https://github.com/y4my4my4m/harmony). The current MVP includes the
@@ -108,6 +112,7 @@ harmony-bot/
 ├── docker-compose.yml  # service plus persistent /app/data volume
 ├── assets/
 │   ├── animations/     # catch/ and events/<event>/ GIFs (v2 active, v1 archived)
+│   ├── banners/        # README and invite banners
 │   ├── balls/          # ball emoji source images
 │   ├── emotes/         # emote GIFs
 │   ├── pokedex/        # 151 tracked sprites + unknown.png placeholder
