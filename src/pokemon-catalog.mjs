@@ -252,6 +252,7 @@ export function createCaughtCard(
     catchStreak = 0,
     streakBonus = 0,
     streakItems = {},
+    drop = null,
   } = {},
 ) {
   if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
@@ -298,6 +299,13 @@ export function createCaughtCard(
             })),
           }]
         : []),
+      ...(drop
+        ? [{
+            kind: 'chips',
+            title: 'Catch drop',
+            items: [{ text: `🎁 ${drop.name}` }],
+          }]
+        : []),
       ...(milestones.length > 0
         ? [{
             kind: 'chips',
@@ -317,19 +325,20 @@ export function createCaughtCard(
 // sprite is appended as its own file part when the caller supplies one.
 export function createCaughtPresentation(
   species,
-  { shiny = false, username, ballName, emojiPart = null, spritePart = null } = {},
+  { shiny = false, username, ballName, emojiPart = null, spritePart = null, drop = null } = {},
 ) {
   if (!species || !Object.hasOwn(RARITIES, species.rarity)) return null
   const header = spawnHeaderLines(species, shiny)
+  const dropLine = drop ? [`🎁 Found: ${drop.name}`] : []
   const presentation = {
     isShiny: Boolean(shiny),
     artworkUrl: getSpawnArtwork(species, Boolean(shiny)),
-    content: [...header, '', `✅ Caught by ${username}!`, `🔴 ${ballName}`].join('\n'),
+    content: [...header, '', `✅ Caught by ${username}!`, `🔴 ${ballName}`, ...dropLine].join('\n'),
   }
   const parts = []
   if (emojiPart?.emoji?.id && emojiPart?.emoji?.url) {
     parts.push(
-      { type: 'text', text: [...header, '', `✅ Caught by ${username}!`, ''].join('\n') },
+      { type: 'text', text: [...header, '', `✅ Caught by ${username}!`, '', ...dropLine].join('\n') },
       { type: 'emoji', emoji: emojiPart.emoji },
       { type: 'text', text: ` **${ballName}**` },
     )

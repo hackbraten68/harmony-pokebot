@@ -335,15 +335,26 @@ export function createPlayerStore(
   }
 
   // A spawn fled: every player who threw at it loses their active streak.
-  function resetStreaksForSpawn(spawnId) {
+  // A fled spawn only breaks the streak of players who used all their throws
+  // on it and have not caught anything since their last throw.
+  function resetStreaksForSpawn(spawnId, { maxThrows = 3 } = {}) {
     const id = assertText(spawnId, 'spawn ID')
+    if (!Number.isSafeInteger(maxThrows) || maxThrows < 1) {
+      throw new TypeError('maxThrows must be a positive integer')
+    }
     return transaction(() => {
       const throwers = raw
-        .prepare('SELECT DISTINCT user_id FROM throws WHERE spawn_id = ?')
+        .prepare(`SELECT t.user_id, COUNT(*) AS throws_used, MAX(t.at) AS last_throw_at,
+            (SELECT MAX(p.caught_at) FROM pokemon_instances p WHERE p.owner_id = t.user_id) AS last_catch_at
+          FROM throws t WHERE t.spawn_id = ? GROUP BY t.user_id`)
         .all(id)
       const reset = raw.prepare('UPDATE users SET catch_streak = 0 WHERE id = ? AND catch_streak > 0')
       let changed = 0
-      for (const row of throwers) changed += reset.run(row.user_id).changes
+      for (const row of throwers) {
+        if (row.throws_used < maxThrows) continue
+        if (row.last_catch_at && row.last_catch_at > row.last_throw_at) continue
+        changed += reset.run(row.user_id).changes
+      }
       return { players: throwers.length, reset: changed }
     })
   }

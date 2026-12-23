@@ -5,13 +5,19 @@ import { openDatabase } from '../src/db.mjs'
 import { createGameConfig } from '../src/config.mjs'
 import { createPlayerStore } from '../src/player-store.mjs'
 import { createSpawnStore } from '../src/spawn-store.mjs'
-import { createCatchService, formatCatchResult } from '../src/catch-service.mjs'
+import { createCatchService, formatCatchResult, rollCatchDrop } from '../src/catch-service.mjs'
 
 const START = Date.parse('2026-01-01T00:00:00.000Z')
 
-function setup({ now = () => new Date(START), random = () => 0, shiny = false, onCaught = null } = {}) {
+function setup({
+  now = () => new Date(START),
+  random = () => 0,
+  shiny = false,
+  onCaught = null,
+  env = { CATCH_DROP_CHANCE: '0' },
+} = {}) {
   const database = openDatabase()
-  const config = { game: createGameConfig({}) }
+  const config = { game: createGameConfig(env) }
   const playerStore = createPlayerStore(database, { now })
   playerStore.registerPlayer({ id: 'user-1', username: 'sam' })
   playerStore.registerPlayer({ id: 'user-2', username: 'alex' })
@@ -123,6 +129,58 @@ test('catches atomically: instance, dex, coins, transaction and closed spawn', (
     assert.equal(count(database, 'SELECT COUNT(*) AS count FROM transactions WHERE user_id = ?', 'user-1'), 1)
     assert.deepEqual(spawnStore.getActiveSpawns(), [])
     assert.equal(database.raw.prepare('SELECT status FROM spawns WHERE id = ?').get('spawn-1').status, 'caught')
+  } finally {
+    database.close()
+  }
+})
+
+test('drops an item after a successful catch and adds it to the inventory', () => {
+  const rolls = [0, 0, 0]
+  const { database, playerStore, service } = setup({
+    random: () => rolls.shift() ?? 0.99,
+    env: { CATCH_DROP_CHANCE: '1' },
+  })
+  try {
+    const result = service.attemptCatch({
+      userId: 'user-1',
+      channelId: 'channel-1',
+      ballInput: 'pokeball',
+      eventId: 'm1',
+    })
+    assert.equal(result.status, 'caught')
+    assert.deepEqual(result.drop, { item: 'pokeball', name: 'Poké Ball', quantity: 1 })
+    assert.equal(playerStore.getItemCount('user-1', 'pokeball'), 10)
+    assert.match(formatCatchResult(result), /Found: Poké Ball/)
+  } finally {
+    database.close()
+  }
+})
+
+test('rollCatchDrop respects the chance and picks entries by weight', () => {
+  const drops = createGameConfig({}).catchDrops
+  assert.equal(rollCatchDrop({ ...drops, chance: 0 }, () => 0), null)
+  const sequence = [0, 0.9999]
+  assert.equal(rollCatchDrop({ ...drops, chance: 1 }, () => sequence.shift()).item, 'legendary-lure')
+})
+
+test('never rolls a drop on a missed throw', () => {
+  let calls = 0
+  const { database, service } = setup({
+    random: () => {
+      calls += 1
+      return 0.999
+    },
+    env: { CATCH_DROP_CHANCE: '1' },
+  })
+  try {
+    const result = service.attemptCatch({
+      userId: 'user-1',
+      channelId: 'channel-1',
+      ballInput: 'pokeball',
+      eventId: 'm1',
+    })
+    assert.equal(result.status, 'miss')
+    assert.equal(calls, 1, 'only the catch roll ran, no drop roll')
   } finally {
     database.close()
   }

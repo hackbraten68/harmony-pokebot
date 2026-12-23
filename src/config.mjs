@@ -35,6 +35,15 @@ function parseBoolean(raw, fallback, label = 'boolean') {
   throw new Error(`${label} must be true or false, got "${raw}"`)
 }
 
+function parseChance(raw, fallback, label = 'chance') {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(`${label} must be between 0 and 1, got "${raw}"`)
+  }
+  return value
+}
+
 function parseChoice(raw, allowed, fallback, label) {
   if (raw === undefined || raw === null || raw === '') return fallback
   const value = String(raw).trim().toLowerCase()
@@ -182,6 +191,22 @@ export const RARITIES = Object.freeze({
   }),
 })
 
+// One roll per successful catch. Balls dominate on purpose; the lure entries
+// are the rare payoff. Weights are relative, not percentages.
+export const DEFAULT_CATCH_DROPS = Object.freeze({
+  chance: 0.35,
+  entries: Object.freeze([
+    Object.freeze({ item: 'pokeball', weight: 60 }),
+    Object.freeze({ item: 'greatball', weight: 25 }),
+    Object.freeze({ item: 'ultraball', weight: 10 }),
+    Object.freeze({ item: 'razz-berry', weight: 2 }),
+    Object.freeze({ item: 'nanab-berry', weight: 1 }),
+    Object.freeze({ item: 'lure', weight: 1.5 }),
+    Object.freeze({ item: 'rare-lure', weight: 0.4 }),
+    Object.freeze({ item: 'legendary-lure', weight: 0.1 }),
+  ]),
+})
+
 export const DEFAULT_MILESTONES = Object.freeze([
   Object.freeze({ count: 25, coins: 250, items: Object.freeze({ greatball: 3 }) }),
   Object.freeze({ count: 50, coins: 500, items: Object.freeze({ ultraball: 3 }) }),
@@ -269,6 +294,10 @@ export function createGameConfig(env = {}) {
     balls,
     rarities: RARITIES,
     milestones: DEFAULT_MILESTONES,
+    catchDrops: {
+      chance: parseChance(env.CATCH_DROP_CHANCE, DEFAULT_CATCH_DROPS.chance, 'CATCH_DROP_CHANCE'),
+      entries: DEFAULT_CATCH_DROPS.entries,
+    },
     firstCatchMultiplier: 3,
     maxCatchChance: 0.9,
     streakCoinStep: Math.trunc(parseNonNegativeNumber(env.STREAK_COIN_STEP, 2)),
@@ -392,6 +421,9 @@ export function loadConfig(env = process.env) {
     spawnMode,
     safariChannelIds: parseList(env.SAFARI_CHANNEL_IDS),
     lureAnnouncementChannelIds: parseList(env.LURE_ANNOUNCEMENT_CHANNEL_IDS),
+    announcementChannelId: env.ANNOUNCEMENT_CHANNEL_ID?.trim() || null,
+    trainerGuideChannelId: env.TRAINER_GUIDE_CHANNEL_ID?.trim() || null,
+    trainerChatChannelId: env.TRAINER_CHAT_CHANNEL_ID?.trim() || null,
     serverId: env.HARMONY_SERVER_ID?.trim() || null,
     gameZone: {
       serverId: env.HARMONY_SERVER_ID?.trim() || null,

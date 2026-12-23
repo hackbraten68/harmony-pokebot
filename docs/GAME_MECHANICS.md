@@ -90,6 +90,30 @@ catches, and is only earned at the day-30 daily milestone.
 Ball aliases: `poke` / `pb`, `great` / `gb`, `ultra` / `ub`. `/start` grants
 **200 coins + 10 Poké Balls**; `/buy` accepts 1–100 balls per purchase.
 
+### Catch drops
+
+Every successful catch makes one weighted drop roll (`CATCH_DROP_CHANCE`,
+default **35 %**). Misses and flees never drop. The item is written to the
+inventory in the same transaction as the catch, so a retried interaction cannot
+duplicate it.
+
+| Drop | Weight | Share |
+|---|---:|---:|
+| Poké Ball | 60 | 60 % |
+| Great Ball | 25 | 25 % |
+| Ultra Ball | 10 | 10 % |
+| Razz Berry | 2 | 2 % |
+| Nanab Berry | 1 | 1 % |
+| Lure | 1.5 | 1.5 % |
+| Rare Lure | 0.4 | 0.4 % |
+| Legendary Lure | 0.1 | 0.1 % |
+
+At shop prices the expected value is about 65 coins per drop, or roughly 23
+coins per successful catch at the default chance. A drop is shown both in the
+private catch reply and in the public caught message. Master Balls never drop;
+the day-30 daily stays their only regular source. Set `CATCH_DROP_CHANCE=0` to
+disable drops.
+
 ## Items and effects
 
 Berries and lures are data-driven consumables in `src/data/items.json`. Using
@@ -139,7 +163,8 @@ for 10 min), Lure (250, 2.5× for 20 min).
   - 100 species → 1500 coins + 10 Ultra Balls
   - 151 species → 5000 coins + 25 Ultra Balls
 - **Catch streak:** every successful catch extends it. It resets only when a
-  spawn the player threw at flees. Coins: `min(25, (streak − 1) × 2)`; ball
+  spawn flees after the player used all their throws on it and they have not
+  caught anything since that throw. Stopping early protects the streak. Coins: `min(25, (streak − 1) × 2)`; ball
   rewards at streak 2 (Poké Ball), 5 (Great Ball) and every multiple of 10
   (Ultra Ball). `/top streak` ranks the best streak, `/stats` shows the current
   and best streak.
@@ -199,6 +224,7 @@ there are no separate shiny sprites. See [`POKEDEX.md`](POKEDEX.md).
 | `/whoami` | private | Show your Harmony user ID |
 | `/help` | private | Command overview |
 | `/spawn [species]` | admin | Force a spawn |
+| `/announce post:<slug> [channel]` | admin | Post a versioned announcement to a configured channel |
 
 Spawn announcements and their catch/flee edits are the only ordinary public
 messages. Harmony has no prefix commands; everything else is an interaction.

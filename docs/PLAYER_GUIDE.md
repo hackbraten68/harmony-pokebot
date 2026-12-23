@@ -36,15 +36,18 @@ even the best ball is not a guaranteed catch. Shinies are rare (1/512) and get
 a `✨` marker. Stronger balls cost more at `/shop`; buy 1–100 at a time with
 `/buy ultra 10`.
 
-Every first catch of a new species pays triple coins. `/daily` gives 100 coins
+Successful catches can also drop an item: mostly Poké Balls, sometimes a berry
+or lure, and very rarely a Rare or Legendary Lure. A missed throw never drops
+anything. Every first catch of a new species pays triple coins. `/daily` gives 100 coins
 every 24 hours, and normal chat messages earn 5 coins (with a cooldown and a
 daily cap). Reaching 25, 50, 100 and 151 unique species pays one-time coin and
 ball milestones.
 
 Catch streaks add a small coin bonus on every catch: `+2` per streak level, up
 to `+25`. Streak 2 pays a Poké Ball, streak 5 a Great Ball and every 10th catch
-in a row an Ultra Ball. A streak only resets when a spawn you threw at flees –
-missed throws do not break it. Check the current and best streak in `/stats`
+in a row an Ultra Ball. A streak only resets when a spawn flees after you used
+all your throws on it and you have not caught anything since that throw.
+Stopping early protects the streak; missed throws alone do not break it. Check the current and best streak in `/stats`
 and the ranking in `/top streak`.
 
 While many trainers chat, the server enters **hype** and wild Pokémon appear
@@ -112,7 +115,9 @@ Two special lures use a separate slot and can run alongside a berry:
 | `/craft [recipe]` | Craft items from ingredients |
 | `/whoami` | Show your user ID |
 
-Admin-only: `/spawn [species]` forces a spawn by name or National Dex number.
+Admin-only: `/spawn [species]` forces a spawn by name or National Dex number,
+and `/announce post:<slug> [channel]` posts a Markdown announcement from
+`src/data/announcements/` (see [`ANNOUNCEMENTS.md`](ANNOUNCEMENTS.md)).
 
 ## Pokédex
 

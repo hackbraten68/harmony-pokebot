@@ -22,6 +22,8 @@ import { createItemService } from './item-service.mjs'
 import { grantItemsOnce } from './grants.mjs'
 import { createHypeCard, createHypeTracker } from './hype.mjs'
 import { createLureAnnouncer } from './lure-announcer.mjs'
+import { createAnnouncementService } from './announcements.mjs'
+import { createEventBroadcaster, loadEvents } from './events.mjs'
 import { createRetention } from './retention.mjs'
 
 const config = loadConfig()
@@ -68,10 +70,33 @@ const spawnScheduler = createSpawnScheduler({
   effects: effectStore,
   encounters: encounterStore,
   hype: () => (config.hype.enabled ? hypeTracker.multiplier() : 1),
-  onFled: (spawn) => playerStore.resetStreaksForSpawn(spawn.id),
+  onFled: (spawn) =>
+    playerStore.resetStreaksForSpawn(spawn.id, { maxThrows: config.game.maxThrowsPerSpawn }),
   supportsCards: () => supportsCards(capabilities),
 })
 const itemService = createItemService({ database, playerStore, effectStore, encounterStore })
+const announcementService = createAnnouncementService({ api, database, config })
+let seasonEvents = []
+try {
+  seasonEvents = await loadEvents()
+} catch (error) {
+  console.error('Failed to load events.json:', error.message)
+}
+const eventBroadcaster = createEventBroadcaster({
+  database,
+  events: seasonEvents,
+  announce: ({ title, body }) =>
+    announcementService.send({
+      channel: 'chat',
+      title,
+      body,
+      eyebrow: 'Season event',
+      footer: 'Kanto Adventure',
+      purpose: 'season-event',
+      cards: supportsCards(capabilities),
+      keep: false,
+    }),
+})
 const retention = createRetention({ database, api, config: config.retention })
 const catchService = createCatchService({
   database,
@@ -94,6 +119,7 @@ const catchService = createCatchService({
     catchStreak,
     streakBonus,
     streakItems,
+    drop,
   }) => {
     if (!messageId) return
     emojiCatalog
@@ -112,6 +138,7 @@ const catchService = createCatchService({
             catchStreak,
             streakBonus,
             streakItems,
+            drop,
           })
           if (caughtCard) return api.editMessage(messageId, [caughtCard, ...(spritePart ? [spritePart] : [])])
         }
@@ -121,6 +148,7 @@ const catchService = createCatchService({
           ballName: ball.name,
           emojiPart: emojiCatalog.part(ball.id),
           spritePart,
+          drop,
         })
         if (!presentation) return
         return api.editMessage(messageId, presentation.contentParts ?? presentation.content)
@@ -157,7 +185,7 @@ const gateway = createGateway({
 
       let content
       try {
-        content = executeSlashCommand(d, {
+        content = await executeSlashCommand(d, {
           playerStore,
           catchService,
           scheduler: spawnScheduler,
@@ -168,6 +196,7 @@ const gateway = createGateway({
           questService,
           exchangeService,
           craftingService,
+          announcementService,
         })
       } catch (err) {
         console.error(`Slash command "${d.data?.name ?? 'unknown'}" failed:`, err.message)
@@ -251,12 +280,26 @@ function runRetention() {
     .catch((error) => console.error('Retention failed:', error.message))
 }
 
+function runEvents() {
+  eventBroadcaster
+    .runOnce()
+    .then((posted) => {
+      if (posted.length > 0) {
+        console.log(`Season events: ${posted.map((entry) => `${entry.id}:${entry.phase}`).join(', ')}`)
+      }
+    })
+    .catch((error) => console.error('Season event broadcast failed:', error.message))
+}
+
 try {
   await spawnScheduler.start()
   gateway.start()
   runRetention()
+  runEvents()
   const retentionTimer = setInterval(runRetention, config.retention.intervalMs)
   retentionTimer.unref?.()
+  const eventTimer = setInterval(runEvents, 60_000)
+  eventTimer.unref?.()
 } catch (error) {
   console.error('Bot startup failed:', error.message)
   shutdown('startup-failure')

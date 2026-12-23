@@ -37,6 +37,9 @@ test('deletes old bot messages and prunes local history', async () => {
       (id, channel_id, purpose, sent_at) VALUES (?, 'c1', 'hype', ?)`)
     insertBotMessage.run('hype-old', daysAgo(40))
     insertBotMessage.run('hype-new', daysAgo(1))
+    raw.prepare(`INSERT INTO bot_messages
+      (id, channel_id, purpose, sent_at, keep) VALUES ('announcement-old', 'c1', 'announcement', ?, 1)`)
+      .run(daysAgo(60))
 
     const deleted = []
     const api = {
@@ -68,7 +71,11 @@ test('deletes old bot messages and prunes local history', async () => {
       'fails',
       'a failed deletion keeps the row for a retry',
     )
-    assert.equal(raw.prepare('SELECT COUNT(*) AS c FROM bot_messages').get().c, 1)
+    assert.equal(
+      raw.prepare('SELECT COUNT(*) AS c FROM bot_messages').get().c,
+      2,
+      'kept announcements survive retention',
+    )
   } finally {
     database.close()
   }

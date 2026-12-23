@@ -163,6 +163,18 @@ test('resolves per-ball catch animations with a generic fallback', () => {
   assert.throws(() => resolveCatchAnimation(off.catchAnimations, 'masterball', 'nope'), /outcome/)
 })
 
+test('configures catch drops and allows disabling them', () => {
+  const defaults = createGameConfig({})
+  assert.equal(defaults.catchDrops.chance, 0.35)
+  assert.equal(defaults.catchDrops.entries.find((entry) => entry.item === 'rare-lure').weight, 0.4)
+  assert.equal(defaults.catchDrops.entries.find((entry) => entry.item === 'pokeball').weight, 60)
+
+  assert.equal(createGameConfig({ CATCH_DROP_CHANCE: '0' }).catchDrops.chance, 0)
+  assert.equal(createGameConfig({ CATCH_DROP_CHANCE: '1' }).catchDrops.chance, 1)
+  assert.throws(() => createGameConfig({ CATCH_DROP_CHANCE: '1.5' }), /CATCH_DROP_CHANCE/)
+  assert.throws(() => createGameConfig({ CATCH_DROP_CHANCE: 'nope' }), /CATCH_DROP_CHANCE/)
+})
+
 test('configures event animation URLs and supports overriding or disabling them', () => {
   const defaults = createGameConfig({})
   for (const event of ['daily', 'shiny', 'legendary', 'exchange', 'egg']) {
@@ -186,6 +198,23 @@ test('configures event animation URLs and supports overriding or disabling them'
   assert.equal(resolveEventAnimation(custom.eventAnimations, 'daily'), 'https://cdn.example.com/daily.gif')
   assert.equal(resolveEventAnimation(custom.eventAnimations, 'shiny'), null)
   assert.throws(() => resolveEventAnimation(custom.eventAnimations, 'nope'), /unknown event animation/)
+})
+
+test('loads announcement channel IDs from the environment', () => {
+  const base = { HARMONY_URL: 'https://harmony.example.com', HARMONY_BOT_TOKEN: 'token' }
+  const config = loadConfig({
+    ...base,
+    ANNOUNCEMENT_CHANNEL_ID: ' ann ',
+    TRAINER_GUIDE_CHANNEL_ID: 'guide',
+    TRAINER_CHAT_CHANNEL_ID: 'chat',
+  })
+  assert.equal(config.announcementChannelId, 'ann')
+  assert.equal(config.trainerGuideChannelId, 'guide')
+  assert.equal(config.trainerChatChannelId, 'chat')
+  const empty = loadConfig(base)
+  assert.equal(empty.announcementChannelId, null)
+  assert.equal(empty.trainerGuideChannelId, null)
+  assert.equal(empty.trainerChatChannelId, null)
 })
 
 test('SPAWN_CHANNELS=* opts into server-wide spawns and an empty list means all channels', () => {

@@ -3,7 +3,8 @@
 
 import { randomUUID } from 'node:crypto'
 
-import { resolveBall } from './config.mjs'
+import { BALLS, resolveBall } from './config.mjs'
+import { ITEMS } from './items.mjs'
 import { getPokemonById } from './pokemon.mjs'
 
 function assertText(value, label) {
@@ -25,6 +26,26 @@ function sample(random) {
     throw new RangeError('random value must be in [0, 1)')
   }
   return value
+}
+
+// One weighted roll for a successful catch. Returns the chosen entry or null.
+export function rollCatchDrop(catchDrops, random = Math.random) {
+  const chance = catchDrops?.chance ?? 0
+  if (!(chance > 0)) return null
+  if (sample(random) >= chance) return null
+  const entries = (catchDrops.entries ?? []).filter((entry) => entry.weight > 0)
+  const total = entries.reduce((sum, entry) => sum + entry.weight, 0)
+  if (total <= 0) return null
+  let roll = sample(random) * total
+  for (const entry of entries) {
+    roll -= entry.weight
+    if (roll < 0) return entry
+  }
+  return entries.at(-1)
+}
+
+function itemName(item) {
+  return BALLS[item]?.name ?? ITEMS[item]?.name ?? item
 }
 
 export function createCatchService({
@@ -201,6 +222,18 @@ export function createCatchService({
           .run(id, item, quantity)
       }
 
+      // Drops only happen on a successful catch, inside the same transaction.
+      const dropped = rollCatchDrop(game.catchDrops, random)
+      if (dropped) {
+        if (typeof playerStore?.addItem === 'function') playerStore.addItem(id, dropped.item, 1)
+        else {
+          raw.prepare(`INSERT INTO inventory (user_id, item, count) VALUES (?, ?, 1)
+            ON CONFLICT(user_id, item) DO UPDATE SET count = inventory.count + 1`)
+            .run(id, dropped.item)
+        }
+      }
+      const drop = dropped ? { item: dropped.item, name: itemName(dropped.item), quantity: 1 } : null
+
       const reward = firstCatch ? rarity.catchCoins * game.firstCatchMultiplier : rarity.catchCoins
       const totalReward = reward + streakBonus
       raw
@@ -233,6 +266,7 @@ export function createCatchService({
         bestCatchStreak,
         streakBonus,
         streakItems,
+        drop,
         instanceId,
         username: player.username,
         displayName: player.display_name ?? player.username,
@@ -271,7 +305,7 @@ export function formatCatchResult(result) {
         .join('')
       return `🎉 Caught **${name}**${result.shiny ? ' ✨ SHINY!' : ''} with a ${result.ball.name}! +${result.reward} coins${
         result.firstCatch ? ' (new Pokédex entry, bonus applied)' : ''
-      }${milestones}`
+      }${result.drop ? `\n🎁 Found: ${result.drop.name}` : ''}${milestones}`
     }
     case 'miss':
       return `💨 ${name} broke free! Throws left: ${result.maxThrows - result.throwNumber}`

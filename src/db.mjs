@@ -286,6 +286,27 @@ export const MIGRATIONS = [
       CREATE UNIQUE INDEX users_trainer_no ON users(trainer_no);
     `,
   },
+  {
+    version: 15,
+    name: 'keep_announcement_messages',
+    sql: `
+      ALTER TABLE bot_messages
+        ADD COLUMN keep INTEGER NOT NULL DEFAULT 0 CHECK (keep IN (0, 1));
+    `,
+  },
+  {
+    version: 16,
+    name: 'add_event_broadcasts',
+    sql: `
+      CREATE TABLE event_broadcasts (
+        event_id TEXT NOT NULL,
+        phase TEXT NOT NULL CHECK (phase IN ('start', 'end')),
+        message_id TEXT,
+        sent_at TEXT NOT NULL,
+        PRIMARY KEY (event_id, phase)
+      );
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {

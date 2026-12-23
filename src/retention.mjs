@@ -56,8 +56,9 @@ export function createRetention({
       deleted += 1
     }
 
+    // Announcements are marked keep = 1 and stay until an admin removes them.
     const botMessages = database.raw
-      .prepare('SELECT id FROM bot_messages WHERE sent_at < ? ORDER BY sent_at LIMIT ?')
+      .prepare('SELECT id FROM bot_messages WHERE sent_at < ? AND keep = 0 ORDER BY sent_at LIMIT ?')
       .all(cutoff, settings.batchSize)
     for (const message of botMessages) {
       if (!(await deleteMessage(message.id))) continue

@@ -158,6 +158,21 @@ test('builds a caught card with reward, dex progress and milestones', () => {
   assert.equal(caughtCard.blocks[2].items[0].text, '🏅 25 species · +250 coins')
 })
 
+test('shows catch drops in the public card and presentation', () => {
+  const species = getPokemonById(25)
+  const drop = { item: 'greatball', name: 'Great Ball', quantity: 1 }
+  const presentation = createCaughtPresentation(species, {
+    username: 'sam',
+    ballName: 'Poké Ball',
+    drop,
+  })
+  assert.match(presentation.content, /🎁 Found: Great Ball/)
+
+  const caughtCard = createCaughtCard(species, { username: 'sam', ballName: 'Poké Ball', drop })
+  const chip = caughtCard.blocks.find((block) => block.title === 'Catch drop')
+  assert.deepEqual(chip.items, [{ text: '🎁 Great Ball' }])
+})
+
 test('appends a mini face part to caught and fled messages when supplied', () => {
   const species = getPokemonById(25)
   const spritePart = {

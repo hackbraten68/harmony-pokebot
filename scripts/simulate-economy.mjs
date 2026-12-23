@@ -16,6 +16,7 @@
 import { pathToFileURL } from 'node:url'
 
 import { BALLS, RARITIES, createGameConfig } from '../src/config.mjs'
+import { rollCatchDrop } from '../src/catch-service.mjs'
 import { POKEMON_SPECIES } from '../src/pokemon.mjs'
 
 export const SPAWN_MODES = Object.freeze({
@@ -182,6 +183,12 @@ function attemptCatch(state, species, { game, preset, random, ballStrategy }) {
     state.coinSources.milestone += milestone.coins
     for (const [item, quantity] of Object.entries(milestone.items)) addItem(state, item, quantity)
   }
+
+  const drop = rollCatchDrop(game.catchDrops, random)
+  if (drop) {
+    addItem(state, drop.item, 1)
+    state.drops[drop.item] = (state.drops[drop.item] ?? 0) + 1
+  }
 }
 
 function claimDaily(state, { game, preset }) {
@@ -229,6 +236,7 @@ function runProfile({ profileName, days, mode, channels, activePlayers, game, pr
     coinsEarned: 0,
     coinsSpent: 0,
     coinSources: { catch: 0, streak: 0, daily: 0, chat: 0, milestone: 0 },
+    drops: {},
   }
   const snapshots = []
   const milestoneDays = {}
@@ -292,6 +300,7 @@ function runProfile({ profileName, days, mode, channels, activePlayers, game, pr
       bestStreak: state.bestStreak,
       prestige: state.prestige,
       masterBalls: state.inventory.masterball ?? 0,
+      drops: state.drops,
     },
     coinSources: state.coinSources,
   }
@@ -369,6 +378,10 @@ function formatTable(scenario) {
       .map(([source, coins]) => `${source} ${coins}`)
       .join(' · ')
     lines.push(`  earned by source: ${sources}`)
+    const drops = Object.entries(result.totals.drops)
+      .map(([item, count]) => `${item} ${count}`)
+      .join(' · ')
+    lines.push(`  catch drops: ${drops || 'none'}`)
   }
   return lines.join('\n')
 }

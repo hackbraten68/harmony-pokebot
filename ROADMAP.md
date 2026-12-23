@@ -45,7 +45,11 @@ what is playable today.
   `src/data/recipes.json`.
 - Trainer profile with sequential trainer IDs, relative join age and a full
   inventory view (`/bag`, `/inv`).
+- Admin announcements from versioned Markdown files (`/announce`), with
+  channel-specific targets and season-event broadcasts kept out of retention.
 - Catch-streak rewards with coin bonuses, milestone balls and a `/top` board.
+- Weighted catch drops: balls dominate, berries and Rare/Legendary Lures are
+  the rare payoff, rolled only on a successful catch.
 - Daily streak with UTC-day rewards, 7/14/21/30 milestones, Master Ball and
   prestige titles at day 30.
 - Message and database retention: bot messages deleted after 30 days, local

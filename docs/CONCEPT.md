@@ -142,6 +142,7 @@ Starting kit on `/start`: **200 coins + 10 Poké Balls**.
 | `/daily` | 100 coins + streak growth | once per UTC day; milestones at 7/14/21/30, prestige at 30 |
 | Catch | 25 / 50 / 150 / 500 coins | ×3 on first catch of that species |
 | Pokédex milestones | Bonus coins / balls | One-time at 25 / 50 / 100 / 151 species |
+| Catch drops | Balls, berries, lures | One weighted roll per successful catch (default 35 %) |
 
 **Anti-spam filter for chat coins:**
 
@@ -324,6 +325,7 @@ meta(
 | `/whoami` | Show your Harmony user ID |
 | `/daily` | Claim 24 h daily coin bonus |
 | `/shop` | List available balls and prices |
+| `/announce` | Admin: post a versioned announcement |
 | `/buy <ball\|item> [count]` | Purchase balls, berries or lures |
 | `/use <item>` | Apply a per-channel spawn-rate effect |
 | `/dex [filter] [detail] [grid]` | Pokédex progress, duplicates, shinies, mini sprites |

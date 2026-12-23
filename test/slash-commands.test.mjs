@@ -27,7 +27,7 @@ const interaction = (name, user = { id: 'user-1', username: 'alice' }, options =
 test('publishes player commands, game actions and admin helpers as slash commands', () => {
   assert.deepEqual(
     SLASH_COMMANDS.map(({ name }) => name),
-    ['start', 'bal', 'bag', 'inv', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'top', 'research', 'exchange', 'craft', 'whoami', 'help'],
+    ['start', 'bal', 'bag', 'inv', 'stats', 'catch', 'shop', 'buy', 'use', 'daily', 'dex', 'spawn', 'announce', 'top', 'research', 'exchange', 'craft', 'whoami', 'help'],
   )
   for (const command of SLASH_COMMANDS) {
     assert.ok(command.description.length > 0)
@@ -835,4 +835,70 @@ test('rejects malformed or unknown interactions with safe user-facing messages',
     assert.match(executeSlashCommand(interaction('unknown'), dependencies), /not available/i)
     assert.match(executeSlashCommand(interaction('start', null), dependencies), /identify/i)
   })
+})
+
+test('/announce is admin-only and posts through the announcement service', async () => {
+  const posts = []
+  const announcementService = {
+    async post(input) {
+      posts.push(input)
+      return { status: 'posted', title: 'Hello Trainers', channelId: 'ann-1', messageId: 'message-1' }
+    },
+  }
+  const dependencies = {
+    config: { adminUserIds: new Set(['user-1']) },
+    announcementService,
+  }
+  const reply = await executeSlashCommand(
+    interaction('announce', undefined, [{ name: 'post', type: 3, value: 'hello-trainers' }]),
+    dependencies,
+  )
+  assert.match(reply, /Posted \*\*Hello Trainers\*\* in ann-1/)
+  assert.deepEqual(posts[0], { slug: 'hello-trainers', channel: 'announcement', cards: false })
+
+  const denied = await executeSlashCommand(
+    interaction(
+      'announce',
+      { id: 'user-2', username: 'bob' },
+      [{ name: 'post', type: 3, value: 'hello-trainers' }],
+    ),
+    dependencies,
+  )
+  assert.match(denied, /Only configured admins/)
+  assert.equal(posts.length, 1)
+
+  const listed = await executeSlashCommand(interaction('announce'), {
+    ...dependencies,
+    announcementService: { async list() { return ['economy-update', 'trainer-guide'] } },
+  })
+  assert.match(listed, /Available announcements: economy-update, trainer-guide/)
+
+  const unknown = await executeSlashCommand(
+    interaction('announce', undefined, [{ name: 'post', type: 3, value: 'nope' }]),
+    {
+      ...dependencies,
+      announcementService: {
+        async post() {
+          return { status: 'not_found', slug: 'nope', available: ['economy-update'] }
+        },
+      },
+    },
+  )
+  assert.match(unknown, /Unknown announcement "nope". Available: economy-update/)
+
+  const missingChannel = await executeSlashCommand(
+    interaction('announce', undefined, [
+      { name: 'post', type: 3, value: 'hello-trainers' },
+      { name: 'channel', type: 3, value: 'guide' },
+    ]),
+    {
+      ...dependencies,
+      announcementService: {
+        async post() {
+          return { status: 'no_channel', channel: 'guide' }
+        },
+      },
+    },
+  )
+  assert.match(missingChannel, /TRAINER_GUIDE_CHANNEL_ID/)
 })

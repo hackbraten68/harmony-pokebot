@@ -160,6 +160,30 @@ export const SLASH_COMMANDS = Object.freeze([
     required_permissions: Object.freeze([]),
   }),
   Object.freeze({
+    name: 'announce',
+    description: 'Admin: post an announcement or trainer guide update',
+    options: Object.freeze([
+      Object.freeze({
+        type: 3,
+        name: 'post',
+        description: 'Announcement slug (omit to list available posts)',
+        required: false,
+      }),
+      Object.freeze({
+        type: 3,
+        name: 'channel',
+        description: 'Where to post (default: announcements)',
+        required: false,
+        choices: Object.freeze([
+          Object.freeze({ name: 'Announcements', value: 'announcement' }),
+          Object.freeze({ name: 'Trainer guide', value: 'guide' }),
+          Object.freeze({ name: 'Trainer chat', value: 'chat' }),
+        ]),
+      }),
+    ]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
     name: 'top',
     description: 'Show the server leaderboard',
     options: Object.freeze([
@@ -346,6 +370,7 @@ function createCatchCard(result) {
           items: [
             { label: 'Ball', value: result.ball?.name ?? 'Ball' },
             { label: 'New species', value: result.firstCatch ? 'Yes' : 'No' },
+            ...(result.drop ? [{ label: 'Found', value: result.drop.name }] : []),
             ...(Number.isInteger(result.dexCount)
               ? [{ label: 'Pokédex', value: `${result.dexCount}/151` }]
               : []),
@@ -388,7 +413,7 @@ function createCatchCard(result) {
 
 export function executeSlashCommand(
   interaction,
-  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService, exchangeService, craftingService } = {},
+  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService, exchangeService, craftingService, announcementService } = {},
 ) {
   const commandName = interaction?.data?.name
   const user = interaction?.user
@@ -1022,6 +1047,48 @@ export function executeSlashCommand(
     }
     if (!pending) return 'A spawn is already active in this channel, or the announcement failed (see logs).'
     return 'Spawn created.'
+  }
+
+  if (commandName === 'announce') {
+    if (!config?.adminUserIds?.has(user.id)) return 'Only configured admins can post announcements.'
+    if (!announcementService) return 'Announcements are not available right now.'
+    const slug = String(optionValue(interaction, 'post') ?? '').trim()
+    if (!slug) {
+      return announcementService
+        .list()
+        .then((slugs) =>
+          slugs.length > 0
+            ? `Available announcements: ${slugs.join(', ')}. Post one with /announce post:<slug>.`
+            : 'No announcements found in src/data/announcements/.',
+        )
+        .catch((err) => `Could not list announcements: ${err.message}`)
+    }
+    const channel = optionValue(interaction, 'channel') ?? 'announcement'
+    return announcementService
+      .post({ slug, channel, cards: supportsCards(capabilities) })
+      .then((result) => {
+        if (result.status === 'posted') {
+          return `✅ Posted **${result.title}** in ${result.channelId} (message ${result.messageId ?? 'unknown'}).`
+        }
+        if (result.status === 'no_channel') {
+          return result.channel === 'guide'
+            ? 'TRAINER_GUIDE_CHANNEL_ID is not configured.'
+            : result.channel === 'chat'
+              ? 'TRAINER_CHAT_CHANNEL_ID is not configured.'
+              : 'ANNOUNCEMENT_CHANNEL_ID is not configured.'
+        }
+        if (result.status === 'not_found' || result.status === 'invalid_slug') {
+          return `Unknown announcement "${slug}". Available: ${result.available.join(', ') || 'none'}.`
+        }
+        if (result.status === 'unknown_channel') {
+          return 'Unknown channel. Use announcement, guide or chat.'
+        }
+        return `The announcement could not be posted (${result.status}).`
+      })
+      .catch((err) => {
+        console.error('Announcement failed:', err.message)
+        return `The announcement could not be posted: ${err.message}`
+      })
   }
 
   if (commandName === 'top') {

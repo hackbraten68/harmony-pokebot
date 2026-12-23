@@ -191,6 +191,7 @@ spawn announcements and their public catch/flee edits.
 | `/craft [recipe]` | private | Craft lures from berries and balls |
 | `/whoami` | private | Show your Harmony user ID |
 | `/spawn [species]` | admin | Force a spawn in the current channel |
+| `/announce post:<slug> [channel]` | admin | Post a Markdown announcement to the announcement, guide or trainer chat channel |
 
 ## Configuration
 
@@ -211,7 +212,11 @@ The most useful overrides for a live server:
 | `ANTI_REPEAT_HISTORY` | `10` | Recent species excluded from the next spawn |
 | `SAFARI_CHANNEL_IDS` | empty | Channels where Safari Zone flee lines may appear |
 | `LURE_ANNOUNCEMENT_CHANNEL_IDS` | empty | Channels notified when a lure is activated |
+| `ANNOUNCEMENT_CHANNEL_ID` | empty | Channel for `/announce` release notes |
+| `TRAINER_GUIDE_CHANNEL_ID` | empty | Channel for trainer guide updates |
+| `TRAINER_CHAT_CHANNEL_ID` | empty | Trainer chat for short season-event broadcasts |
 | `SPAWN_EFFECT_MAX_MULTIPLIER` | `4` | Cap for item × event spawn-rate multipliers |
+| `CATCH_DROP_CHANCE` | `0.35` | Chance that a successful catch also drops a ball, berry or lure; `0` disables drops |
 | `HYPE_ENABLED` / `HYPE_MAX_MULTIPLIER` | `true` / `2` | Faster spawns while many trainers are active |
 | `HYPE_ANNOUNCEMENT_CHANNEL_ID` | empty | Channel for hype level-up cards |
 | `STREAK_COIN_STEP` / `STREAK_COIN_CAP` | `2` / `25` | Catch-streak coin bonus |
@@ -221,7 +226,7 @@ The most useful overrides for a live server:
 | `POKEDEX_ASSET_BASE_URL` | GitHub raw path | Host for the checked-in `assets/pokedex/` PNGs |
 | `EVENT_ANIMATION_*_URL` | bundled v2 GIFs | Event GIFs for `/daily`, shiny/legendary spawns and `/exchange`; `off` disables one |
 | `POKEBALL_EMOJI_NAME`, `GREATBALL_EMOJI_NAME`, `ULTRABALL_EMOJI_NAME` | ball IDs | Uploaded Harmony emoji names; missing emojis fall back to text |
-| `ADMIN_USER_IDS` | empty | Harmony user IDs allowed to use `/spawn` |
+| `ADMIN_USER_IDS` | empty | Harmony user IDs allowed to use `/spawn` and `/announce` |
 | `DB_PATH`, `BACKUP_DIR` | `./data/harmony-bot.db`, `./data/backups` | Local persistence locations |
 
 Exact economy and catch settings are in [`docs/GAME_MECHANICS.md`](docs/GAME_MECHANICS.md);

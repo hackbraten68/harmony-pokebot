@@ -148,15 +148,64 @@ test('resets the active streak of every player who threw at a fled spawn', () =>
     const insertThrow = database.raw.prepare(`INSERT INTO throws
       (event_id, spawn_id, user_id, ball, chance, rolled, caught, at)
       VALUES (?, ?, ?, 'pokeball', 0.5, 0.9, 0, ?)`)
-    insertThrow.run('e1', 'spawn-1', 'user-1', at)
-    insertThrow.run('e2', 'spawn-1', 'user-2', at)
+    for (const user of ['user-1', 'user-2']) {
+      for (let n = 0; n < 3; n += 1) insertThrow.run(`e-${user}-${n}`, 'spawn-1', user, at)
+    }
     insertThrow.run('e3', 'spawn-2', 'user-2', at)
 
-    assert.deepEqual(store.resetStreaksForSpawn('spawn-1'), { players: 2, reset: 2 })
+    assert.deepEqual(store.resetStreaksForSpawn('spawn-1', { maxThrows: 3 }), { players: 2, reset: 2 })
     assert.equal(store.getStats('user-1').catchStreak, 0)
     assert.equal(store.getStats('user-1').bestCatchStreak, 4)
     assert.equal(store.getStats('user-2').catchStreak, 0)
     assert.equal(store.getStats('user-3').catchStreak, 7, 'non-participants keep their streak')
+  })
+})
+
+test('a catch after the last throw protects the streak from a fleeing spawn', () => {
+  withStore(({ database, store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    store.registerPlayer({ id: 'user-2', username: 'bob' })
+    database.raw.prepare('UPDATE users SET catch_streak = 5, best_catch_streak = 5').run()
+
+    const insertSpawn = database.raw.prepare(`INSERT INTO spawns
+      (id, channel_id, species_id, rarity, shiny, spawned_at, expires_at, status)
+      VALUES (?, ?, 1, 'common', 0, ?, ?, 'active')`)
+    insertSpawn.run('spawn-1', 'channel-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:05:00.000Z')
+    const insertThrow = database.raw.prepare(`INSERT INTO throws
+      (event_id, spawn_id, user_id, ball, chance, rolled, caught, at)
+      VALUES (?, 'spawn-1', ?, 'pokeball', 0.5, 0.9, 0, ?)`)
+    for (let n = 0; n < 3; n += 1) {
+      insertThrow.run(`e1-${n}`, 'user-1', '2026-01-01T00:00:30.000Z')
+      insertThrow.run(`e2-${n}`, 'user-2', '2026-01-01T00:00:30.000Z')
+    }
+    database.raw.prepare(`INSERT INTO pokemon_instances
+      (id, owner_id, original_owner_id, species_id, shiny, spawn_id, ball, caught_at)
+      VALUES ('instance-1', 'user-1', 'user-1', 25, 0, NULL, 'pokeball', ?)`)
+      .run('2026-01-01T00:01:00.000Z')
+
+    assert.deepEqual(store.resetStreaksForSpawn('spawn-1', { maxThrows: 3 }), { players: 2, reset: 1 })
+    assert.equal(store.getStats('user-1').catchStreak, 5, 'the later catch keeps the streak')
+    assert.equal(store.getStats('user-2').catchStreak, 0)
+  })
+})
+
+test('stopping before the last throw keeps the streak when the spawn flees', () => {
+  withStore(({ database, store }) => {
+    store.registerPlayer({ id: 'user-1', username: 'alice' })
+    database.raw.prepare('UPDATE users SET catch_streak = 6, best_catch_streak = 6').run()
+    database.raw.prepare(`INSERT INTO spawns
+      (id, channel_id, species_id, rarity, shiny, spawned_at, expires_at, status)
+      VALUES ('spawn-1', 'channel-1', 1, 'common', 0, ?, ?, 'active')`)
+      .run('2026-01-01T00:00:00.000Z', '2026-01-01T00:05:00.000Z')
+    const insertThrow = database.raw.prepare(`INSERT INTO throws
+      (event_id, spawn_id, user_id, ball, chance, rolled, caught, at)
+      VALUES (?, 'spawn-1', 'user-1', 'pokeball', 0.5, 0.9, 0, ?)`)
+    insertThrow.run('e1', '2026-01-01T00:00:10.000Z')
+    insertThrow.run('e2', '2026-01-01T00:00:20.000Z')
+
+    assert.deepEqual(store.resetStreaksForSpawn('spawn-1', { maxThrows: 3 }), { players: 1, reset: 0 })
+    assert.equal(store.getStats('user-1').catchStreak, 6)
+    assert.throws(() => store.resetStreaksForSpawn('spawn-1', { maxThrows: 0 }), /maxThrows/)
   })
 })
 
