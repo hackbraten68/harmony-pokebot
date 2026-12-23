@@ -4,3 +4,6 @@ node_modules/
 *.log
 .DS_Store
 /assets/emotes/pokemojis_1
+.env.bak-*
+
+/assets/**/*.zip

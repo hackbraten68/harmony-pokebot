@@ -23,6 +23,9 @@ import { grantItemsOnce } from './grants.mjs'
 import { createHypeCard, createHypeTracker } from './hype.mjs'
 import { createLureAnnouncer } from './lure-announcer.mjs'
 import { createAnnouncementService } from './announcements.mjs'
+import { createCatchDigest } from './digest.mjs'
+import { createTradeService } from './trade-service.mjs'
+import { createTradeAnnouncer } from './trade-announcer.mjs'
 import { createEventBroadcaster, loadEvents } from './events.mjs'
 import { createRetention } from './retention.mjs'
 
@@ -37,7 +40,10 @@ const spawnStore = createSpawnStore(database)
 const effectStore = createEffectStore(database)
 const encounterStore = createEncounterStore(database)
 const emojiCatalog = createEmojiCatalog({ api, names: config.emojiNames, log: console })
-const pokedexAssets = createPokedexAssets({ baseUrl: config.pokedexAssetBaseUrl })
+const pokedexAssets = createPokedexAssets({
+  baseUrl: config.pokedexAssetBaseUrl,
+  shinyBaseUrl: config.pokedexShinyAssetBaseUrl,
+})
 const questService = createQuestService({ database, playerStore })
 const exchangeService = createExchangeService({ database, playerStore })
 const craftingService = createCraftingService({ database, playerStore })
@@ -58,6 +64,21 @@ const hypeTracker = createHypeTracker({
 let announcedHypeMultiplier = 1
 
 let capabilities = new Set()
+let tradeService = null
+const tradeAnnouncer = createTradeAnnouncer({
+  api,
+  database,
+  config,
+  supportsCards: () => supportsCards(capabilities),
+  tradeService: {
+    setTradeMessageId: (...args) => tradeService?.setTradeMessageId(...args),
+  },
+})
+tradeService = createTradeService({
+  database,
+  config,
+  onTradeEvent: (event) => tradeAnnouncer.handleEvent(event),
+})
 const lureAnnouncer = createLureAnnouncer({
   api,
   channelIds: config.lureAnnouncementChannelIds,
@@ -76,6 +97,12 @@ const spawnScheduler = createSpawnScheduler({
 })
 const itemService = createItemService({ database, playerStore, effectStore, encounterStore })
 const announcementService = createAnnouncementService({ api, database, config })
+const catchDigest = createCatchDigest({
+  api,
+  database,
+  config,
+  supportsCards: () => supportsCards(capabilities),
+})
 let seasonEvents = []
 try {
   seasonEvents = await loadEvents()
@@ -165,6 +192,7 @@ const gateway = createGateway({
     botId = ready.bot.id
     capabilities = new Set(Array.isArray(ready.capabilities) ? ready.capabilities : [])
     console.log(`Connected as ${ready.bot.username}`)
+    catchDigest.start()
     api.registerCommands(SLASH_COMMANDS)
       .then(() => console.log(`Registered slash commands: ${SLASH_COMMANDS.map((c) => `/${c.name}`).join(' ')}`))
       .catch((err) => console.error('Failed to register slash commands:', err.message))
@@ -196,6 +224,7 @@ const gateway = createGateway({
           questService,
           exchangeService,
           craftingService,
+          tradeService,
           announcementService,
         })
       } catch (err) {

@@ -115,8 +115,12 @@ test('returns balance and collection statistics for an enrolled player', async (
       trainerNo: 1,
       pokeballs: 10,
       totalCaught: 1,
+      totalOwned: 1,
       uniqueSpecies: 1,
+      originalSpecies: 1,
       shinyCount: 1,
+      tradesCompleted: 0,
+      uniqueCollectorAt: null,
       catchStreak: 0,
       bestCatchStreak: 0,
       dailyStreak: 0,
@@ -161,7 +165,7 @@ test('resets the active streak of every player who threw at a fled spawn', () =>
   })
 })
 
-test('a catch after the last throw protects the streak from a fleeing spawn', () => {
+test('a catch after the last throw does not protect the streak from a fleeing spawn', () => {
   withStore(({ database, store }) => {
     store.registerPlayer({ id: 'user-1', username: 'alice' })
     store.registerPlayer({ id: 'user-2', username: 'bob' })
@@ -183,8 +187,8 @@ test('a catch after the last throw protects the streak from a fleeing spawn', ()
       VALUES ('instance-1', 'user-1', 'user-1', 25, 0, NULL, 'pokeball', ?)`)
       .run('2026-01-01T00:01:00.000Z')
 
-    assert.deepEqual(store.resetStreaksForSpawn('spawn-1', { maxThrows: 3 }), { players: 2, reset: 1 })
-    assert.equal(store.getStats('user-1').catchStreak, 5, 'the later catch keeps the streak')
+    assert.deepEqual(store.resetStreaksForSpawn('spawn-1', { maxThrows: 3 }), { players: 2, reset: 2 })
+    assert.equal(store.getStats('user-1').catchStreak, 0, 'the later catch does not protect the streak')
     assert.equal(store.getStats('user-2').catchStreak, 0)
   })
 })

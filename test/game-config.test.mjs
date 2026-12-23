@@ -181,6 +181,8 @@ test('configures event animation URLs and supports overriding or disabling them'
     assert.equal(defaults.eventAnimations[event], DEFAULT_EVENT_ANIMATION_URLS[event])
     assert.match(DEFAULT_EVENT_ANIMATION_URLS[event], /-v2\.gif$/)
   }
+  assert.equal(defaults.eventAnimations.trade, DEFAULT_EVENT_ANIMATION_URLS.trade)
+  assert.match(DEFAULT_EVENT_ANIMATION_URLS.trade, /trade-link-cable-classic-v1\.gif$/)
 
   const custom = createGameConfig({
     EVENT_ANIMATION_DAILY_URL: 'https://cdn.example.com/daily.gif',

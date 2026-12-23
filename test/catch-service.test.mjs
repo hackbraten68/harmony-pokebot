@@ -103,6 +103,7 @@ test('the Master Ball always catches, even against the worst roll', () => {
   }
 })
 
+
 test('catches atomically: instance, dex, coins, transaction and closed spawn', () => {
   const { database, playerStore, spawnStore, service } = setup({ random: () => 0.5 })
   try {
@@ -244,6 +245,30 @@ test('enforces the per-player throw limit and the cooldown', () => {
   }
 })
 
+test('the third miss breaks the catch streak no matter what happens to the spawn', () => {
+  let current = START
+  const { database, playerStore, spawnStore, service } = setup({ now: () => new Date(current), random: () => 0.99 })
+  try {
+    database.raw.prepare('UPDATE users SET catch_streak = 58, best_catch_streak = 58 WHERE id = ?').run('user-1')
+
+    const first = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm1' })
+    current += 3_000
+    const second = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm2' })
+    current += 3_000
+    const third = service.attemptCatch({ userId: 'user-1', channelId: 'channel-1', ballInput: 'pokeball', eventId: 'm3' })
+
+    assert.equal(first.streakBroken, false)
+    assert.equal(second.streakBroken, false)
+    assert.equal(third.streakBroken, true)
+    assert.match(formatCatchResult(third), /Catch streak lost/)
+    assert.equal(playerStore.getStats('user-1').catchStreak, 0)
+    assert.equal(playerStore.getStats('user-1').bestCatchStreak, 58)
+    assert.equal(spawnStore.getActiveSpawns().length, 1, 'the spawn itself is unaffected')
+  } finally {
+    database.close()
+  }
+})
+
 test('reports a missing ball without recording a throw', () => {
   const { database, playerStore, service } = setup()
   try {
@@ -346,6 +371,28 @@ test('awards each Pokédex milestone once inside the catch transaction', () => {
     assert.deepEqual(second.milestones, [])
     assert.equal(second.streakBonus, 2)
     assert.equal(playerStore.getBalance('user-1').coins, 902)
+  } finally {
+    database.close()
+  }
+})
+
+test('pays a Master Ball at a 100 catch streak', () => {
+  const { database, service } = setup({ random: () => 0 })
+  try {
+    database.raw.prepare('UPDATE users SET catch_streak = 99 WHERE id = ?').run('user-1')
+    const result = service.attemptCatch({
+      userId: 'user-1',
+      channelId: 'channel-1',
+      ballInput: 'pokeball',
+      eventId: 'm1',
+    })
+    assert.equal(result.status, 'caught')
+    assert.equal(result.catchStreak, 100)
+    assert.equal(result.streakItems.masterball, 1)
+    assert.equal(
+      count(database, "SELECT count FROM inventory WHERE user_id = 'user-1' AND item = 'masterball'"),
+      1,
+    )
   } finally {
     database.close()
   }

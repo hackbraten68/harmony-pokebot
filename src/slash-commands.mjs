@@ -128,7 +128,7 @@ export const SLASH_COMMANDS = Object.freeze([
       Object.freeze({
         type: 3,
         name: 'filter',
-        description: 'Species name, number or "shiny"',
+        description: 'Species name, number, range (001-003) or "shiny"',
         required: false,
       }),
       Object.freeze({
@@ -246,6 +246,53 @@ export const SLASH_COMMANDS = Object.freeze([
     required_permissions: Object.freeze([]),
   }),
   Object.freeze({
+    name: 'trade',
+    description: 'Trade Pokémon with another trainer',
+    options: Object.freeze([
+      Object.freeze({
+        type: 3,
+        name: 'action',
+        description: 'What to do (default: show your trade status)',
+        required: false,
+        choices: Object.freeze([
+          Object.freeze({ name: 'Status', value: 'status' }),
+          Object.freeze({ name: 'Open a trade', value: 'open' }),
+          Object.freeze({ name: 'Accept', value: 'accept' }),
+          Object.freeze({ name: 'Offer a Pokémon', value: 'offer' }),
+          Object.freeze({ name: 'Confirm', value: 'confirm' }),
+          Object.freeze({ name: 'Cancel', value: 'cancel' }),
+          Object.freeze({ name: 'Inspect a Pokémon', value: 'inspect' }),
+          Object.freeze({ name: 'History (admin)', value: 'history' }),
+        ]),
+      }),
+      Object.freeze({
+        type: 3,
+        name: 'user',
+        description: 'Trainer to trade with (open) or filter by (history)',
+        required: false,
+      }),
+      Object.freeze({
+        type: 3,
+        name: 'pokemon',
+        description: 'Pokémon to offer or inspect (name, number, #tag or ID)',
+        required: false,
+      }),
+      Object.freeze({
+        type: 3,
+        name: 'code',
+        description: 'Trade code (default: your active trade)',
+        required: false,
+      }),
+      Object.freeze({
+        type: 4,
+        name: 'version',
+        description: 'Offer version shown on the trade card (confirm)',
+        required: false,
+      }),
+    ]),
+    required_permissions: Object.freeze([]),
+  }),
+  Object.freeze({
     name: 'whoami',
     description: 'Show your Harmony user ID',
     options: Object.freeze([]),
@@ -351,9 +398,26 @@ function formatDexRanges(ids, limit = 10) {
   return shown.join(', ')
 }
 
+// Matches a Pokédex filter: "shiny", a species name, a number ("025") or a
+// range ("001-003", also with an en dash).
+function matchesDexFilter(species, filter, bySpeciesId) {
+  if (filter === 'shiny') return (bySpeciesId.get(species.id)?.shiny ?? 0) > 0
+  const range = /^(\d{1,3})\s*[-–]\s*(\d{1,3})$/.exec(filter)
+  if (range) {
+    const start = Number(range[1])
+    const end = Number(range[2])
+    return start <= end && species.id >= start && species.id <= end
+  }
+  return (
+    String(species.id) === filter ||
+    String(species.id).padStart(3, '0') === filter ||
+    species.name.includes(filter)
+  )
+}
+
 // Native card for /catch outcomes that carry useful numbers. Other statuses
 // (cooldown, missing ball, no spawn, …) stay plain text.
-function createCatchCard(result) {
+function createCatchCard(result, questCompletions = []) {
   if (!result || typeof result !== 'object') return null
   const name = result.species ? pokemonDisplayName(result.species) : 'Pokémon'
 
@@ -385,6 +449,22 @@ function createCatchCard(result) {
               })),
             }]
           : []),
+        ...(questCompletions.length > 0
+          ? [{
+              kind: 'chips',
+              title: 'Research complete',
+              items: questCompletions.map((entry) => ({
+                text: `🔬 ${entry.quest.text} · /research claim:${entry.slot}`,
+              })),
+            }]
+          : []),
+        ...(result.uniqueCollector
+          ? [{
+              kind: 'chips',
+              title: 'Unique Collector',
+              items: [{ text: '👑 All 151 species caught yourself!' }],
+            }]
+          : []),
       ],
       footer: 'Check /dex for your collection',
     })
@@ -404,16 +484,338 @@ function createCatchCard(result) {
           ],
         },
       ],
-      footer: 'Try again with /catch',
+      footer: result.streakBroken ? '💔 Catch streak lost · try again with /catch' : 'Try again with /catch',
     })
   }
 
   return null
 }
 
+const TRADE_STATUS_LABELS = Object.freeze({
+  open: 'Waiting for the partner',
+  accepted: 'Both sides can offer and confirm',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
+})
+
+const TRADE_REASON_TEXT = Object.freeze({
+  incomplete: 'both trainers must offer a Pokémon',
+  rarity_mismatch: 'rarities must match exactly',
+  shiny_mismatch: 'shiny only trades for shiny',
+})
+
+function tradePokemonLabel(offer) {
+  if (!offer) return '– nothing offered yet'
+  return `${offer.shiny ? '✨ ' : ''}${offer.name} (#${offer.shortId}) · ${offer.rarityLabel}`
+}
+
+function tradeFeeText(trade) {
+  if (trade.status === 'completed') return `${trade.feePerPlayer} coins`
+  if (trade.equivalence?.equivalent) return `${trade.equivalence.feePerPlayer} coins`
+  return '–'
+}
+
+function tradeConfirmHint(trade) {
+  if (trade.status !== 'accepted' || !trade.equivalence?.equivalent) return null
+  return `/trade action:confirm code:${trade.id} version:${trade.version}`
+}
+
+function tradeStatusLine(trade) {
+  const label = TRADE_STATUS_LABELS[trade.status] ?? trade.status
+  if (trade.status === 'completed') return `${label} · ${trade.feePerPlayer} coins fee each`
+  if (trade.status === 'cancelled' && trade.cancelReason) {
+    return `${label} (${String(trade.cancelReason).replace(/_/g, ' ')})`
+  }
+  return `${label} · v${trade.version}`
+}
+
+function createTradeCard(trade) {
+  const hint = tradeConfirmHint(trade)
+  const reason = trade.equivalence?.reason
+  return card({
+    eyebrow: `Trade #${trade.id} · ${String(trade.status).toUpperCase()}`,
+    title: `🤝 ${trade.initiator.name} ⇄ ${trade.partner.name}`,
+    media: { kind: 'emoji', emoji: '🤝' },
+    aside:
+      trade.status === 'completed'
+        ? { value: String(trade.feePerPlayer), label: 'Fee each' }
+        : { value: trade.id, label: 'Trade code' },
+    blocks: [
+      {
+        kind: 'fields',
+        items: [
+          {
+            label: `${trade.initiator.name} offers`,
+            value: `${tradePokemonLabel(trade.initiatorOffer)}${trade.initiatorConfirmed ? ' · ✅ confirmed' : ''}`,
+          },
+          {
+            label: `${trade.partner.name} offers`,
+            value: `${tradePokemonLabel(trade.partnerOffer)}${trade.partnerConfirmed ? ' · ✅ confirmed' : ''}`,
+          },
+        ],
+      },
+      {
+        kind: 'stats',
+        items: [
+          { label: 'Status', value: tradeStatusLine(trade) },
+          ...(trade.initiatorOffer || trade.partnerOffer
+            ? [{ label: 'Fee each', value: tradeFeeText(trade) }]
+            : []),
+          ...(reason
+            ? [{ label: 'Rule', value: `Not allowed – ${TRADE_REASON_TEXT[reason] ?? reason}` }]
+            : []),
+        ],
+      },
+      ...(hint
+        ? [{ kind: 'chips', title: 'Confirm this exact offer', items: [{ text: hint }] }]
+        : []),
+    ],
+    footer:
+      trade.status === 'completed'
+        ? 'Traded Pokémon are permanently bound to their new trainer'
+        : 'Every offer change resets both confirmations',
+  })
+}
+
+function formatTradeText(trade) {
+  const hint = tradeConfirmHint(trade)
+  const reason = trade.equivalence?.reason
+  return [
+    `🤝 Trade #${trade.id} · ${tradeStatusLine(trade)}`,
+    `${trade.initiator.name} offers: ${tradePokemonLabel(trade.initiatorOffer)}${trade.initiatorConfirmed ? ' ✅' : ''}`,
+    `${trade.partner.name} offers: ${tradePokemonLabel(trade.partnerOffer)}${trade.partnerConfirmed ? ' ✅' : ''}`,
+    ...(reason ? [`Rule: not allowed – ${TRADE_REASON_TEXT[reason] ?? reason}`] : []),
+    ...(trade.initiatorOffer || trade.partnerOffer ? [`Fee per trainer: ${tradeFeeText(trade)}`] : []),
+    ...(hint ? [`Both must confirm this exact version: ${hint}`] : []),
+  ].join('\n')
+}
+
+function tradeEligibilityText(result, userLabel = 'You') {
+  if (!result || result.ok) return null
+  switch (result.reason) {
+    case 'not_registered':
+      return `${userLabel} are not registered – use /start first.`
+    case 'account_too_new':
+      return `${userLabel}: the account must be at least ${result.minHours}h old.`
+    case 'not_enough_catches':
+      return `${userLabel}: need ${result.requiredCatches} self-caught Pokémon (you have ${result.ownCatches}).`
+    case 'daily_limit_reached':
+      return `${userLabel}: daily trade limit reached (${result.tradesToday}/${result.dailyLimit}).`
+    case 'legendary_limit_reached':
+      return `${userLabel}: legendary trade limit reached (${result.legendaryToday}/${result.legendaryDailyLimit} today).`
+    case 'legendary_disabled':
+      return `${userLabel}: legendary trading is disabled.`
+    default:
+      return `${userLabel}: cannot trade right now (${result.reason}).`
+  }
+}
+
+function tradeErrorText(result) {
+  switch (result.status) {
+    case 'not_registered':
+      return 'Use /start first to join the game.'
+    case 'partner_required':
+      return 'Name the trainer to trade with: /trade action:open user:<name>.'
+    case 'partner_not_found':
+      return `No trainer found for "${result.query}".`
+    case 'ambiguous_partner':
+      return `Several trainers match – use the exact username or user ID: ${(result.matches ?? []).map((entry) => entry.username).join(', ')}.`
+    case 'self_trade':
+      return 'You cannot trade with yourself.'
+    case 'already_in_trade':
+      return `You already have an active trade (#${result.trade?.id}). Finish or cancel it first.`
+    case 'partner_busy':
+      return `${result.partner?.display_name ?? 'That trainer'} is already in another trade.`
+    case 'ineligible':
+      return tradeEligibilityText(result, result.who === 'partner' ? 'The other trainer' : 'You')
+    case 'not_found':
+      return `Trade #${result.code} does not exist.`
+    case 'not_participant':
+      return `You are not part of trade #${result.code}.`
+    case 'no_active_trade':
+      return 'No active trade. Start one with /trade action:open user:<name>.'
+    case 'code_required':
+      return `You have several open requests – add code:<CODE>. Active: ${(result.invites ?? []).map((trade) => trade.id).join(', ')}.`
+    case 'expired':
+      return `Trade #${result.trade?.id} expired. Nothing was exchanged.`
+    case 'already_cancelled':
+      return `Trade #${result.trade?.id} was cancelled.`
+    case 'already_completed':
+      return `Trade #${result.trade?.id} is already completed.`
+    case 'cannot_accept_own_trade':
+      return 'You cannot accept your own trade request.'
+    case 'already_accepted':
+      return `Trade #${result.trade?.id} is already accepted – offer your Pokémon.'`
+    case 'incomplete_offers':
+      return 'Both trainers must offer a Pokémon before confirming.'
+    case 'not_accepted_yet':
+      return 'The other trainer must accept the trade first.'
+    case 'ownership_changed':
+      return 'An offered Pokémon changed owner – the trade was not executed.'
+    case 'lock_missing':
+      return 'The offer reservation was lost – re-offer your Pokémon.'
+    case 'not_equivalent':
+      return `Not allowed – ${TRADE_REASON_TEXT[result.equivalence?.reason] ?? 'the offers are not equivalent'}.`
+    case 'version_required':
+      return `Confirm the exact offer version: /trade action:confirm code:${result.trade?.id} version:${result.expectedVersion}.`
+    case 'version_mismatch':
+      return `The offer changed (now v${result.expectedVersion}) – read the card again and confirm again.`
+    case 'already_confirmed':
+      return 'You already confirmed this version – waiting for the other trainer.'
+    case 'insufficient_coins':
+      return `You need ${result.needed} coins for the trade fee but have ${result.coins}.`
+    case 'partner_insufficient_coins':
+      return `${result.partner?.display_name ?? 'The other trainer'} needs ${result.needed} coins but has ${result.coins}.`
+    case 'already_traded':
+      return `${result.instance?.name ?? 'That Pokémon'} was already traded once and can never be traded again.`
+    case 'species_not_owned':
+      return `You do not own ${result.species?.name ?? 'that Pokémon'}.`
+    case 'unknown_species':
+      return `Unknown Pokémon "${result.query}". Use a Gen 1 name or a number from 1 to 151.`
+    case 'not_owned':
+      return `You do not own "${result.query}".`
+    case 'ambiguous_instance':
+      return `Several Pokémon match – use a longer ID tag: ${(result.matches ?? []).map((instance) => `#${instance.shortId}`).join(', ')}.`
+    case 'instance_locked':
+      return `${result.instance?.name ?? 'That Pokémon'} is reserved in another trade.`
+    case 'only_shiny_owned':
+      return `You only own a shiny ${result.species?.name ?? 'copy'} – use "shiny ${result.species?.name ?? ''}".`
+    case 'shiny_not_owned':
+      return `You do not own a shiny ${result.species?.name ?? 'Pokémon'}.`
+    case 'invalid_pokemon':
+      return 'Choose a Pokémon to offer: /trade action:offer pokemon:<name|number|#tag>.'
+    case 'duplicate':
+      return 'That request was already processed.'
+    default:
+      return `The trade could not be processed (${result.status}).`
+  }
+}
+
+function formatInstance(instance) {
+  return [
+    `${instance.shiny ? '✨ ' : ''}${instance.name} (#${instance.shortId}) · ${instance.rarityLabel}`,
+    `Original Trainer: ${instance.originalOwnerName} · Current Trainer: ${instance.ownerName}`,
+    `Obtained: ${instance.obtainedVia} · Trades: ${instance.tradeCount} · ${
+      instance.tradeCount > 0
+        ? 'bound (already traded)'
+        : instance.lockedTradeId
+          ? `reserved in trade #${instance.lockedTradeId}`
+          : 'tradable'
+    }`,
+  ].join('\n')
+}
+
+function formatTradeHistoryLine(trade) {
+  const left = trade.initiatorOffer ? `${trade.initiatorOffer.shiny ? '✨ ' : ''}${trade.initiatorOffer.name}` : '–'
+  const right = trade.partnerOffer ? `${trade.partnerOffer.shiny ? '✨ ' : ''}${trade.partnerOffer.name}` : '–'
+  const when = trade.completedAt ?? trade.createdAt
+  return `#${trade.id} · ${trade.initiator.name} ⇄ ${trade.partner.name} · ${trade.status} · ${left} ⇄ ${right} · ${when.slice(0, 16).replace('T', ' ')} UTC`
+}
+
+function handleTradeCommand(interaction, user, { tradeService, capabilities, config }) {
+  const action = String(optionValue(interaction, 'action') ?? 'status').trim().toLowerCase()
+  const code = optionValue(interaction, 'code')
+  const pokemonInput = optionValue(interaction, 'pokemon')
+  const userInput = optionValue(interaction, 'user')
+  const version = optionValue(interaction, 'version')
+  const cards = supportsCards(capabilities)
+  const renderTrade = (trade) => (cards ? [createTradeCard(trade)] : formatTradeText(trade))
+
+  if (action === 'status') {
+    const result = tradeService.getStatus({ userId: user.id, code })
+    if (result.status !== 'ok') return tradeErrorText(result)
+    if (result.activeTrade) return renderTrade(result.activeTrade)
+    const lines = ['🤝 No active trade. Start one with `/trade action:open user:<name>`.' ]
+    for (const invite of result.incomingInvites) {
+      lines.push(`📨 #${invite.id} from ${invite.initiator.name} – /trade action:accept code:${invite.id}`)
+    }
+    lines.push(
+      `Today: ${result.daily.total} trade(s)${result.daily.legendary > 0 ? ` · ${result.daily.legendary} legendary` : ''}`,
+    )
+    const ineligible = tradeEligibilityText(result.eligibility)
+    if (ineligible) lines.push(ineligible)
+    return lines.join('\n')
+  }
+
+  if (action === 'open') {
+    const result = tradeService.openTrade({
+      initiatorId: user.id,
+      partnerInput: userInput,
+      pokemonInput,
+      channelId: interaction.channel_id,
+      eventId: `${interaction.id}:trade-open`,
+    })
+    if (result.status !== 'opened') return tradeErrorText(result)
+    return renderTrade(result.trade)
+  }
+
+  if (action === 'accept') {
+    const result = tradeService.acceptTrade({ userId: user.id, code })
+    if (result.status !== 'accepted') return tradeErrorText(result)
+    return renderTrade(result.trade)
+  }
+
+  if (action === 'offer') {
+    const result = tradeService.offerPokemon({ userId: user.id, pokemonInput, code })
+    if (result.status !== 'offered') return tradeErrorText(result)
+    return renderTrade(result.trade)
+  }
+
+  if (action === 'confirm') {
+    const result = tradeService.confirmTrade({ userId: user.id, code, version })
+    if (result.status === 'completed') {
+      const parts = [createTradeCard(result.trade)]
+      const milestones = result.milestones?.[user.id] ?? []
+      if (milestones.length > 0) {
+        parts.push({
+          type: 'text',
+          text: milestones
+            .map((milestone) => `🏅 Milestone ${milestone.count} species! +${milestone.coins} coins`)
+            .join('\n'),
+        })
+      }
+      return cards ? parts : formatTradeText(result.trade)
+    }
+    if (result.status !== 'confirmed_waiting') return tradeErrorText(result)
+    return renderTrade(result.trade)
+  }
+
+  if (action === 'cancel') {
+    const result = tradeService.cancelTrade({ userId: user.id, code })
+    if (result.status !== 'cancelled') return tradeErrorText(result)
+    return renderTrade(result.trade)
+  }
+
+  if (action === 'inspect') {
+    const result = tradeService.inspectPokemon({ userId: user.id, pokemonInput })
+    if (result.status === 'single') return formatInstance(result.instances[0])
+    if (result.status === 'list') {
+      if (result.instances.length === 0) return 'You have no Pokémon yet.'
+      return ['Matching Pokémon:', ...result.instances.map(formatInstance)].join('\n\n')
+    }
+    return tradeErrorText(result)
+  }
+
+  if (action === 'history') {
+    if (!config?.adminUserIds?.has(user.id)) {
+      return 'Only configured admins can view the trade history.'
+    }
+    const result = tradeService.getHistory({ limit: 15, userInput })
+    if (result.status !== 'ok') return tradeErrorText(result)
+    if (result.trades.length === 0) return 'No trades recorded yet.'
+    return [
+      `📜 Last ${result.trades.length} trade(s)${result.filterUser ? ` for ${result.filterUser.display_name}` : ''}:`,
+      ...result.trades.map(formatTradeHistoryLine),
+    ].join('\n')
+  }
+
+  return 'Unknown trade action. Use open, accept, offer, confirm, cancel, status, inspect or history.'
+}
+
 export function executeSlashCommand(
   interaction,
-  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService, exchangeService, craftingService, announcementService } = {},
+  { playerStore, catchService, scheduler, config, capabilities, itemService, lureAnnouncer, questService, exchangeService, craftingService, announcementService, tradeService } = {},
 ) {
   const commandName = interaction?.data?.name
   const user = interaction?.user
@@ -722,6 +1124,14 @@ export function executeSlashCommand(
                 { label: 'Spent', value: String(stats.coinsSpent) },
               ],
             },
+            {
+              kind: 'stats',
+              items: [
+                { label: 'Original', value: `${stats.originalSpecies}/151` },
+                { label: 'Trades', value: String(stats.tradesCompleted) },
+                { label: 'Collector', value: stats.uniqueCollectorAt ? 'Unique 👑' : 'No' },
+              ],
+            },
           ],
           footer: 'PKMN /dex · ITEM /bag · SHOP /shop',
         }),
@@ -732,7 +1142,10 @@ export function executeSlashCommand(
       `Coins: ${stats.coins} (earned ${stats.coinsEarned}, spent ${stats.coinsSpent})`,
       `Pokémon caught: ${stats.totalCaught}`,
       `Unique species: ${stats.uniqueSpecies}/151`,
+      `Original catches: ${stats.originalSpecies}/151`,
       `Shiny Pokémon: ${stats.shinyCount}`,
+      `Trades completed: ${stats.tradesCompleted}`,
+      `Unique Collector: ${stats.uniqueCollectorAt ? 'yes 👑' : 'not yet'}`,
       `Catch streak: ${stats.catchStreak} (best ${stats.bestCatchStreak})`,
       `Daily streak: ${stats.dailyStreak} · Prestige: ${stats.prestige}`,
       ...(stats.title ? [`Title: ${stats.title}`] : []),
@@ -827,9 +1240,10 @@ export function executeSlashCommand(
     const filterRaw = optionValue(interaction, 'filter')
     const filter = typeof filterRaw === 'string' ? filterRaw.trim().toLowerCase() : ''
     const wantsGrid = optionFlag(interaction, 'grid')
-    const wantsDetail = optionFlag(interaction, 'detail') || filter !== ''
+    const wantsDetail = optionFlag(interaction, 'detail') || (filter !== '' && !wantsGrid)
 
     const caught = POKEMON_SPECIES.filter((species) => bySpeciesId.has(species.id))
+    const originalCaught = caught.filter((species) => (bySpeciesId.get(species.id)?.caught ?? 0) > 0)
     const shinyCount = caught.filter((species) => bySpeciesId.get(species.id).shiny > 0).length
     const totalCaught = caught.reduce(
       (sum, species) => sum + (bySpeciesId.get(species.id)?.caught ?? 0),
@@ -846,7 +1260,11 @@ export function executeSlashCommand(
     )
 
     if (!wantsDetail && wantsGrid) {
-      const cells = POKEMON_SPECIES.map((species) => {
+      const gridSpecies = filter
+        ? POKEMON_SPECIES.filter((species) => matchesDexFilter(species, filter, bySpeciesId))
+        : POKEMON_SPECIES
+      if (gridSpecies.length === 0) return `No Pokédex entries match "${filterRaw}".`
+      const cells = gridSpecies.map((species) => {
         const entry = bySpeciesId.get(species.id)
         const marker = entry ? (entry.shiny > 0 ? '✦' : '●') : '·'
         return `${String(species.id).padStart(3, '0')}${marker}`
@@ -857,26 +1275,59 @@ export function executeSlashCommand(
       }
       const gridText = ['```', ...grid, '```'].join('\n')
 
+      const filterLine = filter ? ` · Filter: ${filter}` : ''
       if (!supportsCards(capabilities)) {
-        return [`📖 Pokédex grid: ${rows.length}/151 species`, '', gridText].join('\n')
+        return [`📖 Pokédex grid: ${rows.length}/151 species${filterLine}`, '', gridText].join('\n')
+      }
+      if (filter) {
+        return [
+          card({
+            eyebrow: 'Dex grid',
+            title: `🗺️ ${gridSpecies.length} shown`,
+            media: { kind: 'emoji', emoji: '🗺️' },
+            aside: { value: `${rows.length}/151`, label: 'Caught' },
+            blocks: [
+              { kind: 'progress', value: rows.length / 151 },
+              {
+                kind: 'chips',
+                title: 'Legend',
+                items: [{ text: '● caught' }, { text: '✦ shiny' }, { text: '· missing' }],
+              },
+            ],
+            footer: 'Summary: /dex · Sprites: /dex detail',
+          }),
+          { type: 'text', text: gridText },
+        ]
+      }
+      // Without a filter the full 151-cell wall is useless on a card: show an
+      // index of 30-species ranges instead and open one range on demand.
+      const pad = (id) => String(id).padStart(3, '0')
+      const rangeItems = []
+      for (let start = 1; start <= 151; start += 30) {
+        const end = Math.min(start + 29, 151)
+        const owned = POKEMON_SPECIES.filter(
+          (species) => species.id >= start && species.id <= end && bySpeciesId.has(species.id),
+        ).length
+        rangeItems.push({ label: `${pad(start)}–${pad(end)}`, value: `${owned}/${end - start + 1}` })
       }
       return [
         card({
           eyebrow: 'Dex grid',
-          title: '🗺️ All 151',
+          title: '🗺️ Dex ranges',
           media: { kind: 'emoji', emoji: '🗺️' },
           aside: { value: `${rows.length}/151`, label: 'Caught' },
           blocks: [
             { kind: 'progress', value: rows.length / 151 },
+            { kind: 'stats', items: rarityItems },
+            { kind: 'fields', items: rangeItems },
             {
               kind: 'chips',
               title: 'Legend',
               items: [{ text: '● caught' }, { text: '✦ shiny' }, { text: '· missing' }],
             },
           ],
-          footer: 'Summary: /dex · Sprites: /dex detail',
+          footer: 'Open a range: /dex grid filter:001-030',
         }),
-        { type: 'text', text: gridText },
       ]
     }
 
@@ -884,11 +1335,12 @@ export function executeSlashCommand(
       const caughtLines = caught.slice(0, 40).map((species) => {
         const entry = bySpeciesId.get(species.id)
         const shiny = entry.shiny > 0 ? ' ✨' : ''
-        return `#${String(species.id).padStart(3, '0')} ${pokemonDisplayName(species)} ×${entry.caught}${shiny}`
+        return `#${String(species.id).padStart(3, '0')} ${pokemonDisplayName(species)} ×${entry.caught}${entry.traded ? ' ⇄' : ''}${shiny}`
       })
       if (caught.length > 40) caughtLines.push(`…and ${caught.length - 40} more`)
       const detailLines = [
         `Caught: ${caughtLines.join(', ')}`,
+        `Original catches: ${originalCaught.length}/151 · obtained: ${rows.length}/151`,
         ...(missingText ? [`Missing: ${missingText}`] : []),
       ]
 
@@ -934,6 +1386,14 @@ export function executeSlashCommand(
             },
             { kind: 'stats', items: rarityItems },
             ...milestoneChips,
+            {
+              kind: 'chips',
+              title: 'Progress',
+              items: [
+                { text: `📖 Obtained ${rows.length}/151` },
+                { text: `🎯 Original catches ${originalCaught.length}/151` },
+              ],
+            },
           ],
           footer: 'Grid: /dex grid · Sprites: /dex detail',
         }),
@@ -942,14 +1402,8 @@ export function executeSlashCommand(
     }
 
     let speciesList = [...POKEMON_SPECIES]
-    if (filter === 'shiny') {
-      speciesList = speciesList.filter((species) => (bySpeciesId.get(species.id)?.shiny ?? 0) > 0)
-    } else if (filter) {
-      speciesList = speciesList.filter((species) => (
-        String(species.id) === filter ||
-        String(species.id).padStart(3, '0') === filter ||
-        species.name.includes(filter)
-      ))
+    if (filter) {
+      speciesList = speciesList.filter((species) => matchesDexFilter(species, filter, bySpeciesId))
     } else {
       // Detail without a filter: only the player's caught species.
       speciesList = speciesList.filter((species) => bySpeciesId.has(species.id))
@@ -957,7 +1411,10 @@ export function executeSlashCommand(
     if (speciesList.length === 0) return `No Pokédex entries match "${filterRaw}".`
 
     const visible = speciesList.slice(0, POKEDEX_DETAIL_LIMIT)
-    const assets = createPokedexAssets({ baseUrl: config?.pokedexAssetBaseUrl })
+    const assets = createPokedexAssets({
+      baseUrl: config?.pokedexAssetBaseUrl,
+      shinyBaseUrl: config?.pokedexShinyAssetBaseUrl,
+    })
 
     const header = [`📖 Pokédex: ${rows.length}/151 species`]
     header.push(filter ? `Filter: ${filter}` : 'Caught only')
@@ -973,7 +1430,7 @@ export function executeSlashCommand(
       parts.push({ type: 'text', text: `#${String(species.id).padStart(3, '0')} ${name}${count}${shiny}\n` })
       parts.push({
         type: 'file',
-        url: entry ? assets.spriteUrl(species) : assets.placeholderUrl(),
+        url: entry ? assets.spriteUrl(species, { shiny: entry.shiny > 0 }) : assets.placeholderUrl(),
         fileType: 'image',
         altText: entry ? name : 'Not caught yet',
       })
@@ -981,7 +1438,7 @@ export function executeSlashCommand(
     if (speciesList.length > visible.length) {
       parts.push({
         type: 'text',
-        text: `\n${speciesList.length - visible.length} more – narrow it with /dex filter:<name|number|shiny>`,
+        text: `\n${speciesList.length - visible.length} more – narrow it with /dex filter:<name|number|range|shiny>`,
       })
     }
     return parts
@@ -995,14 +1452,27 @@ export function executeSlashCommand(
       ballInput: optionValue(interaction, 'ball'),
       eventId: interaction.id,
     })
-    const text = formatCatchResult(result) ?? 'That throw was already processed.'
+    let completedQuests = []
     if (result?.status === 'caught' && questService) {
       try {
-        questService.recordCatch({ userId: user.id, result })
+        completedQuests = (questService.recordCatch({ userId: user.id, result }) ?? []).filter(
+          (entry) => entry.progress >= (entry.quest?.target ?? Infinity),
+        )
       } catch (err) {
         console.error('Failed to record quest progress:', err.message)
       }
     }
+    // The catch reply is ephemeral, so this reminder is only visible to the
+    // trainer – a nudge to claim before the daily quests rotate.
+    const questReminder =
+      completedQuests.length > 0
+        ? completedQuests
+            .map((entry) => `🔬 Research complete: ${entry.quest.text} – claim with /research claim:${entry.slot}`)
+            .join('\n')
+        : ''
+    const text = `${formatCatchResult(result) ?? 'That throw was already processed.'}${
+      questReminder ? `\n\n${questReminder}` : ''
+    }`
     const animations = config?.game?.catchAnimations ?? DEFAULT_CATCH_ANIMATION_URLS
     const animationOutcome =
       result?.status === 'caught' ? 'success' : result?.status === 'miss' ? 'fail' : null
@@ -1018,7 +1488,7 @@ export function executeSlashCommand(
       : null
 
     if (supportsCards(capabilities)) {
-      const catchCard = createCatchCard(result)
+      const catchCard = createCatchCard(result, completedQuests)
       if (catchCard) return [catchCard, ...(animationPart ? [animationPart] : [])]
     }
     if (!animationPart) return text
@@ -1374,6 +1844,11 @@ export function executeSlashCommand(
     return 'The craft could not be completed.'
   }
 
+  if (commandName === 'trade') {
+    if (!tradeService) return 'Trading is not available right now.'
+    return handleTradeCommand(interaction, user, { tradeService, capabilities, config })
+  }
+
   if (commandName === 'whoami') {
     return `Your user ID is ${user.id}`
   }
@@ -1389,6 +1864,7 @@ export function executeSlashCommand(
       ['QUEST', '/research'],
       ['EXCHG', '/exchange'],
       ['CRAFT', '/craft'],
+      ['TRADE', '/trade'],
     ]
     if (supportsCards(capabilities)) {
       const menuBlock = (entries) => ({
@@ -1417,7 +1893,7 @@ export function executeSlashCommand(
       '/buy <ball|item> [count] – buy Poké Balls, berries or lures',
       '/use <item> – boost spawns in this channel for a while',
       '/daily – claim your daily coin bonus',
-      '/dex [filter] [detail] [grid] – summary, 151 grid or filtered sprite list, shinies',
+      '/dex [filter] [detail] [grid] – summary, range grid or filtered sprite list (name, number, 001-003, shiny)',
       '/catch [ball] – throw at the active spawn',
       '/top [coins|dex|shinies|streak] – server leaderboard',
       '/research [claim] – daily quests and rewards',

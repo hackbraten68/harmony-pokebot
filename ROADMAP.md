@@ -85,7 +85,6 @@ what is playable today.
   with a weighted item pool once the distribution is decided.
 - **Team assembly and dojo** – up to six Pokémon from `pokemon_instances`,
   with a separate team/dojo progression layer.
-- **Trading** – player-to-player trades built on individual instances.
 - **Battles** – chat battles first; a Harmony Activities stage only if
   Harmony adds a bot surface for it.
 - **Seasonal events** – Safari Weekend, community goals and time-limited

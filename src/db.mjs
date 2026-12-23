@@ -307,6 +307,66 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 17,
+    name: 'add_trading_and_dex_progress',
+    sql: `
+      ALTER TABLE dex
+        ADD COLUMN traded INTEGER NOT NULL DEFAULT 0 CHECK (traded >= 0);
+
+      ALTER TABLE users
+        ADD COLUMN unique_collector_at TEXT;
+
+      CREATE TABLE trades (
+        id TEXT PRIMARY KEY,
+        open_event_id TEXT UNIQUE,
+        initiator_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        partner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel_id TEXT,
+        message_id TEXT,
+        initiator_instance_id TEXT REFERENCES pokemon_instances(id),
+        partner_instance_id TEXT REFERENCES pokemon_instances(id),
+        rarity TEXT,
+        shiny INTEGER CHECK (shiny IN (0, 1)),
+        fee_per_player INTEGER NOT NULL DEFAULT 0 CHECK (fee_per_player >= 0),
+        version INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0),
+        initiator_confirmed_version INTEGER,
+        partner_confirmed_version INTEGER,
+        initiator_confirmed_at TEXT,
+        partner_confirmed_at TEXT,
+        status TEXT NOT NULL CHECK (status IN ('open', 'accepted', 'completed', 'cancelled', 'expired')),
+        cancel_reason TEXT,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        completed_at TEXT,
+        CHECK (initiator_id <> partner_id)
+      );
+
+      CREATE INDEX idx_trades_initiator_status ON trades(initiator_id, status);
+      CREATE INDEX idx_trades_partner_status ON trades(partner_id, status);
+      CREATE INDEX idx_trades_completed_at ON trades(status, completed_at);
+
+      CREATE TABLE trade_locks (
+        instance_id TEXT PRIMARY KEY REFERENCES pokemon_instances(id) ON DELETE CASCADE,
+        trade_id TEXT NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        locked_at TEXT NOT NULL
+      );
+
+      CREATE INDEX idx_trade_locks_trade ON trade_locks(trade_id);
+
+      CREATE TABLE pokemon_trades (
+        instance_id TEXT PRIMARY KEY REFERENCES pokemon_instances(id) ON DELETE CASCADE,
+        trade_id TEXT NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+        from_user_id TEXT NOT NULL REFERENCES users(id),
+        to_user_id TEXT NOT NULL REFERENCES users(id),
+        at TEXT NOT NULL,
+        CHECK (from_user_id <> to_user_id)
+      );
+
+      CREATE INDEX idx_pokemon_trades_trade ON pokemon_trades(trade_id);
+    `,
+  },
 ]
 
 export function openDatabase(dbPath = ':memory:') {
